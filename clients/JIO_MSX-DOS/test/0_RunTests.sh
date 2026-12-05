@@ -557,7 +557,7 @@ test_nfs_login() { # name machine "slots" description
 # JIO.COM on MSX-DOS 1 (no mapper support routines: driver segment found with the mapper I/O ports, stub below
 # MSXDOS.SYS, BDOS jump and warm boot set to it): boot from the floppy A: (MSX-DOS 1 of the internal disk ROM),
 # NFSTEST.BAT typed at the prompt once COMMAND.COM is reloaded
-DOS1_FILES=${DOS1_FILES:-/mnt/DataLinux/Projects/MSX/sdcard/MSXDOS1}
+DOS1_FILES=${DOS1_FILES:-$(realpath "$SRC/../JIO_ROM/MSX-DOS1")}
 setup_dos1() { # drive directory: RUNOK.COM, printing "RUN OK" (LD DE,0109H / LD C,9 / CALL 5 / RET)
     printf '\x11\x09\x01\x0e\x09\xcd\x05\x00\xc9RUN OK$' > "$1/RUNOK.COM"
 }

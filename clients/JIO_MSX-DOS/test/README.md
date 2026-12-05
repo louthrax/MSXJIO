@@ -79,7 +79,7 @@ mock server (`mock_check`) and the JIOTIME scenarios (date of the mock server, n
 | `nfs_login` | JIO.COM | NMS 8255 + MSX-DOS 2 cartridge | `JIO +` when the server serves a disk image and a directory and prefers to boot from the image: `_LOGIN` answers 0, `LOGIN_NFS` (1EH, asked by JIO.COM) the directory D:, `DIR D:` |
 
 JIO-ROM.COM scenarios (`jiorom_*`): MSX-DOS 1 boots from the floppy (`MSXDOS.SYS` and `COMMAND.COM` of
-`DOS1_FILES`, default `/mnt/DataLinux/Projects/MSX/sdcard/MSXDOS1`), its `AUTOEXEC.BAT` runs `JIO-ROM`
+`DOS1_FILES`, default `clients/JIO_ROM/MSX-DOS1`), its `AUTOEXEC.BAT` runs `JIO-ROM`
 (`clients/JIO_ROM`, ROM built by the target `dos2ram` of `0_Build.sh`), which starts MSX-DOS 2 with the ROM in RAM
 (`JIOROM_BOOT` of `run_scenario`). The timed actions of the scenario scripts are delayed by `TIME_SHIFT` seconds
 (`tcl/shift.tcl`) for this boot. JIO-ROM.CAS scenarios (`jiocas_*`): the tape version (`clients/JIO_CAS`).

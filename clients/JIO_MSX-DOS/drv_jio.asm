@@ -114,9 +114,9 @@ DRIVES:
 
         call	PrintMsg
 IFDEF IDEDOS1
-        db	12,"JIO MSX-DOS 1",13,10
+        db	"JIO MSX-DOS 1",13,10
 ELSE
-        db	12,"JIO MSX-DOS 2",13,10
+        db	"JIO MSX-DOS 2",13,10
 ENDIF
         db	"Rev.: "
         INCLUDE	"rdate.inc"		; Revision date
@@ -130,9 +130,6 @@ DRIVES_Retry:
         call	SNSMAT
         and	4
         jp      z,DRIVES_Exit
-
-        ld	a,'.'
-        rst	$18
 
         ld	(ix+W_FLAGS),FLAG_RX_CRC|FLAG_TX_CRC|FLAG_TIMEOUT
         ld      (ix+W_COMMAND),COMMAND_DRIVE_INFO
@@ -450,12 +447,17 @@ nokey:		or	$ff
 ; Next serial line of JioPorts (W_LINE, the lines are tried in turn until the server answers): a joystick port
 ; (0FFh = port 2, 0FEh = port 1), or the I/O port of a JIO cartridge if the cartridge is found there (detection
 ; routine of herraa1, as b3rendsh/msxdos2s), else the next line. JioPorts ends with a joystick port.
-; Output: (IX+W_PORT) = serial line
+; Output: (IX+W_PORT) = serial line; a dot is printed when the first line of JioPorts starts a new cycle
 ; May corrupt: AF,BC,DE,HL
 ; ------------------------------------------------------------------------------
 JioDetect:	ld	a,(ix+W_LINE)
 		ld	e,a
-		inc	a
+		or	a
+		jr	nz,JioCont
+		ld	a,'.'			; first line of JioPorts: new cycle, one dot shown per cycle (all lines tried)
+		rst	$18			; (OUTDO keeps the registers)
+		xor	a
+JioCont:	inc	a
 		cp	JioPortsEnd-JioPorts
 		jr	c,JioNext
 		xor	a
@@ -473,24 +475,19 @@ JioNext:	ld	(ix+W_LINE),a
 
 ; Output: Z = cartridge at port A
 ProbePort:	ld	c,a
-		ld	a,2Fh
+		ld	hl,ProbeData
+		ld	b,3
+ProbeLoop:	ld	a,(hl)			; value written
+		inc	hl
 		out	(c),a
 		in	a,(c)
 		and	0FCh
-		cp	0CCh
+		cp	(hl)			; value read back (bits 7-2)
 		ret	nz
-		ld	a,0DBh
-		out	(c),a
-		in	a,(c)
-		and	0FCh
-		cp	88h
-		ret	nz
-		ld	a,0F7h
-		out	(c),a
-		in	a,(c)
-		and	0FCh
-		cp	44h
+		inc	hl
+		djnz	ProbeLoop
 		ret
+ProbeData:	db	2Fh,0CCh, 0DBh,88h, 0F7h,44h
 
 ; Serial lines tried in turn at boot until the server answers: I/O ports of a JIO cartridge (used only if the cartridge
 ; is found there), then joystick ports (0FFh = port 2, 0FEh = port 1, last of the list). JIOSAFE (safe ROMs): joystick
@@ -977,14 +974,17 @@ RxPSG:  ld	c,$a2
         ld	a,15			; PSG register 15: bit 6 = joystick port selected (0 = port 1)
         out	($a0),a
         in	a,($a2)
-        jr	z,RxJoy1		; Z (CP 0FEh above, flags kept): joystick port 1
-        or	64			; joystick port 2
-        jr	RxSel
-RxJoy1: and	0BFh
+        res	6,a			; joystick port 1
+        jr	z,RxSel			; Z (CP 0FEh above, flags kept by IN, RES and SET): joystick port 1
+        set	6,a			; joystick port 2
 RxSel:  out	($a1),a
         ld	a,14			; PSG register 14 (pin 1 of the joystick port selected)
         out	($a0),a
         in	a,($a2)
+        and	0Eh			; pins 2 to 4 not wired by JIO (pulled up: 1): else another device on the port
+        cp	0Eh			; (a mouse, whose pin 1 changes once and would hang the loops below waiting
+        jr	nz,ReceiveTimeOut	; for the server), no answer from it
+        in	a,(c)
 RxLevel:
         or	1
         jp	pe,HeaderPE

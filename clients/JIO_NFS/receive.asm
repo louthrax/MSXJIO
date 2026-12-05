@@ -27,6 +27,12 @@ ReceiveSelect:
 	ld	a,14	; PSG register 14 (pin 1 of the joystick port selected)
 	out	(0xa0),a
 	in	a,(0xa2)
+	; pins 2 to 4 are not wired by JIO (pulled up: 1): anything else is another device on the port (a mouse,
+	; whose pin 1 changes once and would hang the loops below waiting for the server), no answer from it
+	and	0x0e
+	cp	0x0e
+	jr	nz,RxTimeOut
+	in	a,(c)
 ReceiveLevel:
 	or	1
 	jp	pe,HeaderPE
