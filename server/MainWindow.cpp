@@ -713,8 +713,8 @@ void MainWindow::onItemActivated(QListWidgetItem *_poItem)
  */
 void MainWindow::vUpdateLights()
 {
-    m_poUI->redLightLabel->setText(QLocale().toString(m_poServer->uiBytesReceived()) + "\n" + QLocale().toString(m_poServer->uiTransmitErrors()));
-    m_poUI->greenLightLabel->setText(QLocale().toString(m_poServer->uiBytesTransmitted()) + "\n" + QLocale().toString(m_poServer->uiReceiveErrors()));
+    m_poUI->redLightLabel->setText(szGroupedNumber(m_poServer->uiBytesReceived()) + "\n" + szGroupedNumber(m_poServer->uiTransmitErrors()));
+    m_poUI->greenLightLabel->setText(szGroupedNumber(m_poServer->uiBytesTransmitted()) + "\n" + szGroupedNumber(m_poServer->uiReceiveErrors()));
 }
 
 /*

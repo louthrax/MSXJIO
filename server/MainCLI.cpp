@@ -542,9 +542,9 @@ int main(int argc, char *argv[])
     int iResult = oApplication.exec();
 
     poServer->vDisconnect();
-    goLogger.vAdd(eLogInfo, QString::asprintf("Stopped: %llu bytes received, %llu bytes transmitted, %llu reception errors, %llu transmission errors\n",
-                                              (unsigned long long) poServer->uiBytesReceived(), (unsigned long long) poServer->uiBytesTransmitted(),
-                                              (unsigned long long) poServer->uiReceiveErrors(), (unsigned long long) poServer->uiTransmitErrors()), false);
+    goLogger.vAdd(eLogInfo, QString("Stopped: %1 bytes received, %2 bytes transmitted, %3 reception errors, %4 transmission errors\n")
+                                .arg(szGroupedNumber(poServer->uiBytesReceived()), szGroupedNumber(poServer->uiBytesTransmitted()),
+                                     szGroupedNumber(poServer->uiReceiveErrors()), szGroupedNumber(poServer->uiTransmitErrors())), false);
     delete poServer;
     goLogger.vFlush();
 

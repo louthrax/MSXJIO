@@ -147,7 +147,7 @@ QString Server::szGetServerInfo()
     {
         oText = QString::asprintf
             (
-                "\r\nDirectories :\r\n%s\r\nFlags : %s\r\n",
+                "\r\nDirectories :\r\n%sFlags : %s\r\n",
                 qPrintable(oDrives),
                 qPrintable(oFlags)
                 );
