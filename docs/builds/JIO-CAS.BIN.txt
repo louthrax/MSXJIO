@@ -1,0 +1,7 @@
+JIO-CAS.BIN - JIO ROM sent by the server to the tape loader JIO-CAS.CAS
+
+The JIO MSX-DOS 2 ROM run in RAM (32 KB), followed by the 16-bit sums of the ROM and of its kernel checked by the
+loader. Not a ROM to flash.
+
+JIOServer and JIOServerCLI have this file built in and send it to JIO-CAS.CAS. Use this file to serve another
+version of the ROM: Tape BIN button of the graphical server, or --bin <file> of JIOServerCLI.

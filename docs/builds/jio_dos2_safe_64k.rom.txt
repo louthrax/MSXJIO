@@ -1,0 +1,16 @@
+jio_dos2_safe_64k.rom - JIO MSX-DOS 2 ROM (safe)
+
+Compact MSX-DOS 2 ROM (32 KB, b3rendsh's msxdos2s, no memory mapper needed) with the JIO driver: disk images
+served by JIOServer (sectors, with partitions) and directories of the host served as drives A: to H:
+(MSXDOS2.SYS and COMMAND2.COM in the folder served as A:). The drives of the MSX (e.g. its floppy drive)
+stay available after the served drives. When a disk image and directories are both served, the Boot
+setting of the server chooses what it boots from.
+
+Safe version: only joystick ports 2 and 1 are tried. No I/O port is written to look for the JIO cartridge: use it if
+your MSX has other devices at I/O ports 00H, 20H or 30H.
+
+Image: the same ROM in a 64 KB image (the ROM in page 1, 4000H), for the flash cartridges that expect a
+64 KB image (e.g. the JIO cartridge).
+
+The Z80 of the MSX must run close to the standard frequency (3 579 545 Hz): see "Supported MSX models" in
+readme.md.

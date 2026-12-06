@@ -1,0 +1,13 @@
+JIO-ROM.CAS - MSX-DOS 2 with the JIO ROM loaded in RAM, from tape
+
+Tape version of JIO-ROM.COM, for an MSX without disk drive (or with its disk ROM disabled by holding SHIFT at boot).
+The whole JIO MSX-DOS 2 ROM is on the tape (about 27 KB, compressed: two or three minutes to load).
+
+1. Write it to a tape (or play it with a cassette interface).
+2. In MSX BASIC: BLOAD"CAS:",R
+3. The ROM is read and checked ("Tape read error" or "Checksum error": rewind and try again).
+4. Press STOP on the tape player (it disturbs JIO on the joystick ports while PLAY is down), then a key: MSX-DOS 2
+   starts.
+
+Needs a memory mapper of at least 128 KB in the RAM slot of pages 2 and 3. If MSX-DOS is already there, it tells you to
+use JIO-ROM.COM. See also JIO-CAS.CAS, much faster.

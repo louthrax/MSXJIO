@@ -1,0 +1,16 @@
+JIO.COM - JIO directories for MSX-DOS 2 / Nextor, without the JIO ROM
+
+MSX-DOS 2 program: on an MSX that already boots MSX-DOS 2 or Nextor from another cartridge (with a memory mapper),
+it adds the directories served by JIOServer as drives, without the JIO ROM.
+
+  JIO +        install, and handle all the drives served by the server
+  JIO +D       handle drive D: only
+  JIO -D       stop handling drive D:
+  JIO S        show the drives handled and the serial line
+  JIO          help
+
+Put JIO + in AUTOEXEC.BAT to install it at each boot.
+
+Serial line: found automatically (JIO cartridge, joystick port 2, joystick port 1), or forced with J1, J2 (joystick
+port), C (JIO cartridge, port detected) or C00, C20, C30 (cartridge at this I/O port), e.g. JIO C +. The serial line
+of the JIO cartridge also works when its ROM is disabled (ROMDIS switch).

@@ -1,0 +1,13 @@
+JIOServerCLI_<version>_LinuxStatic.zip - JIOServerCLI for Linux x86_64 (static)
+
+Command line server: same server without user interface. Everything is given by arguments (no settings, no
+interaction): serial port given or first USB serial adapter found (FTDI first), waits for the device and reconnects
+after a disconnection. Stop it with Ctrl+C. The commandLine button of the graphical server copies the command line
+of its current configuration.
+
+  JIOServerCLI -i games.dsk                                 serve a disk image
+  JIOServerCLI -d A=~/MSX/boot -d C=~/MSX/work -l jio.log   directories as drives A: and C:, log file
+  JIOServerCLI --list                                       serial ports (and the automatic choice)
+  JIOServerCLI --help                                       all the options
+
+Static executable (Qt built in): runs on any x86_64 Linux. Unzip it and run ./JIOServerCLI.

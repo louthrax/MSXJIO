@@ -1,0 +1,14 @@
+jio_dos1.rom - JIO MSX-DOS 1 ROM
+
+MSX-DOS 1 ROM (16 KB) reading the sectors of a floppy or hard disk image (with partitions) served by JIOServer,
+through the serial line at 115200 bauds. Boots from the image (MSX-DOS, or the boot sector of a game disk).
+Disk images only: use the MSX-DOS 2 ROM to serve directories.
+
+Serial lines tried in turn at boot until the server answers: the JIO cartridge (I/O port 00H, 20H or 30H, set by
+its IOSEL switches), joystick port 2, then joystick port 1.
+
+Image: the 16 KB ROM itself. Flash it to the JIO cartridge, a MegaFlashROM or a Carnivore2, or burn it to
+an EPROM cartridge.
+
+The Z80 of the MSX must run close to the standard frequency (3 579 545 Hz): see "Supported MSX models" in
+readme.md.

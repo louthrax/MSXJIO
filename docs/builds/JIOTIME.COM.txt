@@ -1,0 +1,9 @@
+JIOTIME.COM - Date and time of the MSX from the host
+
+MSX-DOS program: sets the date and time of the MSX (its clock chip on MSX2 and above) from JIOServer.
+
+  JIOTIME [J1|J2|C[<port>]]
+
+Serial line: found automatically (JIO cartridge, joystick port 2, joystick port 1), or forced with J1, J2 (joystick
+port), C (JIO cartridge, port detected) or C00, C20, C30 (cartridge at this I/O port). Can be put in AUTOEXEC.BAT. Works
+with the serial line of the JIO cartridge when its ROM is disabled (ROMDIS switch).

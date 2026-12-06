@@ -1,0 +1,13 @@
+JIO-ROM.COM - MSX-DOS 2 with the JIO ROM loaded in RAM, from MSX-DOS 1
+
+MSX-DOS 1 program: on an MSX2 that boots MSX-DOS 1 (e.g. from its internal floppy drive), it starts MSX-DOS 2 with
+the JIO MSX-DOS 2 ROM loaded in RAM, without cartridge. The MSX is not reset: the ROM is copied to the memory mapper,
+then MSX-DOS 2 starts as if the ROM was in a slot.
+
+- Run JIO-ROM from MSX-DOS 1, or put it in the AUTOEXEC.BAT of the MSX-DOS 1 floppy (a reset comes back to MSX-DOS 1).
+- Serves directories as the ROM (MSXDOS2.SYS and COMMAND2.COM in the folder served as A:) and disk images (MSX-DOS 2
+  boot). The drives of the MSX come after the served drives.
+- Needs a memory mapper of at least 128 KB in the RAM slot of pages 1 to 3 (e.g. Philips VG-8235, NMS 8255): the ROM
+  uses its top 16 KB segment.
+- No MSX-DOS 1 kernel entries in the ROM loaded in RAM: a disk image that boots MSX-DOS 1 (MSXDOS.SYS) does not boot.
+- Only the disk ROMs of the MSX are initialized again: other extensions do not set their hooks again.

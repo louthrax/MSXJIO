@@ -1,0 +1,13 @@
+jio_dos1_safe_64k_NMS_8220.rom - JIO MSX-DOS 1 ROM (safe)
+
+MSX-DOS 1 ROM (16 KB) reading the sectors of a floppy or hard disk image (with partitions) served by JIOServer,
+through the serial line at 115200 bauds. Boots from the image (MSX-DOS, or the boot sector of a game disk).
+Disk images only: use the MSX-DOS 2 ROM to serve directories.
+
+Safe version: only joystick ports 2 and 1 are tried. No I/O port is written to look for the JIO cartridge: use it if
+your MSX has other devices at I/O ports 00H, 20H or 30H.
+
+Image: 64 KB, to replace the internal ROM of a Philips NMS 8220 (it saves an external slot): the 16 KB ROM at 0000H.
+
+The Z80 of the MSX must run close to the standard frequency (3 579 545 Hz): see "Supported MSX models" in
+readme.md.
