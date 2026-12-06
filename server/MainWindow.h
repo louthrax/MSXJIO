@@ -101,6 +101,10 @@ private:
     };
     QList<tdLogLine>                m_aoPendingLog;
     QTimer                          *m_poLogTimer = nullptr;
+    // the log follows its end (scrolled to the end when lines are added or when its layout changes) until the user
+    // scrolls it up; m_bLogAdding: lines being added (scroll bar moves not made by the user)
+    bool                            m_bLogFollow = true;
+    bool                            m_bLogAdding = false;
 
     tdInterface                     m_eSelectedInterface = eInterfaceSerial;
     tdPage                          m_ePage = ePageImage;

@@ -200,6 +200,16 @@ MainWindow::MainWindow() :
     m_poLogTimer->setInterval(50);
     connect(m_poLogTimer, &QTimer::timeout, this, &MainWindow::onLogTimer);
     m_poUI->logWidget->setMaximumBlockCount(LOG_LINES);
+
+    /* the maximum of the scroll bar changes after the lines are added (layout done later, also when the window is
+       shown or resized): the end of the log is followed from rangeChanged */
+    QScrollBar *poLogScrollBar = m_poUI->logWidget->verticalScrollBar();
+    connect(poLogScrollBar, &QScrollBar::valueChanged, this, [this, poLogScrollBar](int _iValue) {
+        if(!m_bLogAdding) m_bLogFollow = (_iValue == poLogScrollBar->maximum());
+    });
+    connect(poLogScrollBar, &QScrollBar::rangeChanged, this, [this, poLogScrollBar](int, int _iMaximum) {
+        if(m_bLogFollow) poLogScrollBar->setValue(_iMaximum);
+    });
     connect(m_poServer, &Server::log, this, &MainWindow::onLog);
     connect(m_poServer, &Server::stateChanged, this, &MainWindow::onStateChanged);
     connect(m_poServer, &Server::deviceDiscovered, this, &MainWindow::onDeviceDiscovered);
@@ -1138,21 +1148,19 @@ void MainWindow::onLogTimer()
 {
     /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
     QScrollBar	*scrollBar = m_poUI->logWidget->verticalScrollBar();
-    bool		atBottom = (scrollBar->value() == scrollBar->maximum());
     QTextCursor oCursor(m_poUI->logWidget->document());
     /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
 
+    m_bLogAdding = true;
     oCursor.beginEditBlock();
     oCursor.movePosition(QTextCursor::End);
     for (const tdLogLine &roLine : m_aoPendingLog)
         oCursor.insertText(roLine.m_szMessage, oLogFormat(roLine.m_eLogType, roLine.m_bModify));
     oCursor.endEditBlock();
     m_aoPendingLog.clear();
+    m_bLogAdding = false;
 
-    if(atBottom)
-    {
-        scrollBar->setValue(scrollBar->maximum());
-    }
+    if(m_bLogFollow) scrollBar->setValue(scrollBar->maximum());
 }
 
 /*
