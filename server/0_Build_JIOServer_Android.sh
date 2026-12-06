@@ -20,6 +20,8 @@ APKSIGNER="$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner"
 # -------------------------------------------
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# JIO-CAS loader embedded in the server (Bin.qrc, Cas.qrc): made on the host if missing or outdated
+make -s -C "$SCRIPT_DIR/../clients/JIO_CAS"
 VERSION="$(<"$SCRIPT_DIR/Version.txt")"
 export PATH="$JAVA_HOME/bin:$PATH"
 

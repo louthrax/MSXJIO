@@ -5,6 +5,8 @@ set -euo pipefail
 # Usage: 0_Build_JIOServerCLI_macOS.sh
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# JIO-CAS loader embedded in the server (Bin.qrc, Cas.qrc): made on the host if missing or outdated
+make -s -C "$SCRIPT_DIR/../clients/JIO_CAS"
 
 # The macOS VM mounts nothing by default: mount the host "/" over NFS, cd into the project and run the
 # build script there. launch.shnt --run executes this command over ssh (10.0.2.2 = the host, via slirp).

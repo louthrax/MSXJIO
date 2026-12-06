@@ -13,6 +13,8 @@ TARGET=JIOServer
 EXTRA_FILES=(JIOServer.svg)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# JIO-CAS loader embedded in the server (Bin.qrc, Cas.qrc): made on the host if missing or outdated
+make -s -C "$SCRIPT_DIR/../clients/JIO_CAS"
 REPO_DIR="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"   # mounted at /src (CMake runs git there)
 SRC_DIR="/src${SCRIPT_DIR#"$REPO_DIR"}"                        # the project, in the container
 VERSION="$(<"$SCRIPT_DIR/Version.txt")"
