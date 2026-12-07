@@ -322,6 +322,7 @@ MainWindow::MainWindow() :
 
     m_oSelectedSerialID = m_poSettings->value("SelectedSerialID").toString();
     m_oSelectedBlueToothID = m_poSettings->value("SelectedBlueToothID").toString();
+    m_oSelectedBlueToothName = m_poSettings->value("SelectedBlueToothName").toString();
     m_poUI->imagePathLineEdit->setText(szLocalPath(m_poSettings->value("LastMediaInserted").toString()));
     onImagePathValidated();
     m_poServer->roDrive().m_oLastPathBrowsed = m_poSettings->value("LastPathBrowsed").toString();
@@ -369,7 +370,7 @@ MainWindow::MainWindow() :
     m_poUI->readOnly->setChecked(m_poServer->m_bReadOnly);
     m_poUI->slowTx->setChecked(m_poServer->m_bSlowTx);
 
-    m_poUI->addressLineEdit->setText(roSelectedID());
+    vShowSelectedID();
 
 
     m_poUI->fileSelectDriveA_PushButton->setToolTip("Select the directory to serve for drive A:.");
@@ -403,7 +404,6 @@ MainWindow::MainWindow() :
     m_poUI->casPlayPushButton->setToolTip("Play the tape loader JIO-CAS.CAS (built in the server) on the default audio output, connected to the\ntape input of the MSX: type BLOAD\"CAS:\",R on the MSX first. The ROM is then read from this server.");
     m_poUI->fileSelectPushButton->setToolTip("Select the disk image to serve.");
     m_poUI->connectPushButton->setToolTip("Connect to the MSX.");
-    m_poUI->addressLineEdit->setToolTip("Address of the communication device to use.");
     m_poUI->imagePathLineEdit->setToolTip("Path to the disk image to serve.");
     m_poUI->redLightLabel->setToolTip("Indicates transmission activity on the MSX.\nFirst line: total bytes transmitted.\nSecond line: total transmission errors.");
     m_poUI->greenLightLabel->setToolTip("Indicates reception activity on the MSX.\nFirst line: total bytes received.\nSecond line: total reception errors\n(CRC errors, time-outs, requests sent again by the MSX).");
@@ -466,7 +466,7 @@ void MainWindow::vSetInterface(tdInterface _eInterface)
 
     m_eSelectedInterface = _eInterface;
 
-    m_poUI->addressLineEdit->setText(roSelectedID());
+    vShowSelectedID();
 
     m_poServer->vSetInterface(_eInterface);
     m_poServer->vScanDevices();
@@ -505,6 +505,13 @@ void MainWindow::onDeviceDiscovered(const QString &_roName, const QString &_roID
 
             _poItem->setData(Qt::UserRole, _roID);
             m_poUI->namesListWidget->addItem(_poItem);
+        }
+
+        // Bluetooth device selected by its address (typed, settings of a previous version): its name is now known
+        if((m_eSelectedInterface == eInterfaceBluetooth) && (_roID == m_oSelectedBlueToothID) && (_roName != m_oSelectedBlueToothName))
+        {
+            m_oSelectedBlueToothName = _roName;
+            if(!m_poUI->addressLineEdit->hasFocus()) vShowSelectedID();
         }
     }
 }
@@ -588,6 +595,7 @@ void MainWindow::vSaveSettings()
     m_poSettings->setValue("LastPathBrowsed", m_poServer->roDrive().m_oLastPathBrowsed);
     m_poSettings->setValue("SelectedSerialID", m_oSelectedSerialID);
     m_poSettings->setValue("SelectedBlueToothID", m_oSelectedBlueToothID);
+    m_poSettings->setValue("SelectedBlueToothName", m_oSelectedBlueToothName);
     m_poSettings->setValue("RxCRC", m_poServer->m_bRxCRC);
     m_poSettings->setValue("TxCRC", m_poServer->m_bTxCRC);
     m_poSettings->setValue("AutoRetry", m_poServer->m_bAutoRetry);
@@ -711,9 +719,9 @@ void MainWindow::onItemActivated(QListWidgetItem *_poItem)
     QString oAddress = _poItem->data(Qt::UserRole).toString();
     /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
 
-    m_poUI->addressLineEdit->setText(oAddress);
-
     roSelectedID() = oAddress;
+    if(m_eSelectedInterface == eInterfaceBluetooth) m_oSelectedBlueToothName = _poItem->text();
+    vShowSelectedID();
     vSetState(m_poServer->eState());
 }
 
@@ -1223,8 +1231,52 @@ void MainWindow::vUpdateMediaIcon()
  */
 void MainWindow::onAddressLineValidated()
 {
-    roSelectedID() = m_poUI->addressLineEdit->text();
+    /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+    QString szText = m_poUI->addressLineEdit->text().trimmed();
+    /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+
+    if(m_eSelectedInterface != eInterfaceBluetooth)
+    {
+        roSelectedID() = szText;
+    }
+    else if(szText.isEmpty() || (szText != m_oSelectedBlueToothName))   // unchanged name: same device
+    {
+        // Bluetooth: name of a device of the list, or address
+        m_oSelectedBlueToothID = szText;
+        m_oSelectedBlueToothName.clear();
+
+        for(int iIndex = 0; iIndex < m_poUI->namesListWidget->count(); iIndex++)
+        {
+            /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+            QListWidgetItem *poItem = m_poUI->namesListWidget->item(iIndex);
+            /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+
+            if((poItem->text() == szText) || (poItem->data(Qt::UserRole).toString().compare(szText, Qt::CaseInsensitive) == 0))
+            {
+                m_oSelectedBlueToothID = poItem->data(Qt::UserRole).toString();
+                m_oSelectedBlueToothName = poItem->text();
+                break;
+            }
+        }
+    }
+
+    vShowSelectedID();
     vSetState(m_poServer->eState());
+}
+
+/*
+ =======================================================================================================================
+    Address field: the device selected, by its name for Bluetooth when known (its address in the tool tip)
+ =======================================================================================================================
+ */
+void MainWindow::vShowSelectedID()
+{
+    bool bName = (m_eSelectedInterface == eInterfaceBluetooth) && !m_oSelectedBlueToothName.isEmpty();
+
+    m_poUI->addressLineEdit->setText(bName ? m_oSelectedBlueToothName : roSelectedID());
+    m_poUI->addressLineEdit->setToolTip(bName ?
+        QString("Communication device to use: %1, address %2.\nType a name of the list or an address to change it.").arg(m_oSelectedBlueToothName, m_oSelectedBlueToothID) :
+        QString("Address of the communication device to use."));
 }
 
 /*

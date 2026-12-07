@@ -110,7 +110,9 @@ private:
     tdPage                          m_ePage = ePageImage;
     QString                         m_oSelectedSerialID;
     QString                         m_oSelectedBlueToothID;
+    QString                         m_oSelectedBlueToothName;      // name of m_oSelectedBlueToothID, shown in the address field
     QString                         &roSelectedID();
+    void                            vShowSelectedID();
     QSettings                       *m_poSettings;
 };
 
