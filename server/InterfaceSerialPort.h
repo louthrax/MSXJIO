@@ -2,6 +2,7 @@
 #define SerialPort_h
 
 #include <QSerialPort>
+#include <QSerialPortInfo>
 
 
 
@@ -23,6 +24,9 @@ public:
     void        vDisconnectDevice2();
     qint64      uiBytesAvailable();
     void        vSetLowLatency();
+
+    static QString szPortID(const QSerialPortInfo &_roInfo);
+    static QString szPortName(const QString &_szID);
 
 public slots:
     void onReadyRead();

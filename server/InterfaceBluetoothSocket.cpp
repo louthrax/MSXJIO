@@ -29,7 +29,28 @@ InterfaceBluetoothSocket::~InterfaceBluetoothSocket()
  */
 void InterfaceBluetoothSocket::onDeviceDiscovered(const QBluetoothDeviceInfo &_roInfo)
 {
-    emit deviceDiscovered(_roInfo.name(), _roInfo.address().toString());
+    if(bCompatible(_roInfo)) emit deviceDiscovered(_roInfo.name(), _roInfo.address().toString());
+}
+
+/*
+ =======================================================================================================================
+    Can the device be a serial module for the MSX (HC-05, HC-06, BT-05...)? The link is a Bluetooth serial port
+    (RFCOMM, SPP): device offering the Serial Port service, or named device without class or of class Miscellaneous or
+    Uncategorized (default of these modules, that do not always list their services before pairing). Phones,
+    computers, audio devices, controllers... and devices without name (named after their address) are not.
+    Not tested: the core configuration (Qt on BlueZ says Low Energy for a classic device without class, as the HC-05).
+ =======================================================================================================================
+ */
+bool InterfaceBluetoothSocket::bCompatible(const QBluetoothDeviceInfo &_roInfo)
+{
+    if(_roInfo.serviceUuids().contains(QBluetoothUuid(QBluetoothUuid::ServiceClassUuid::SerialPort))) return true;
+
+    QString szName = _roInfo.name();
+
+    if(szName.isEmpty() || (szName == _roInfo.address().toString().replace(':', '-'))) return false;
+
+    return (_roInfo.majorDeviceClass() == QBluetoothDeviceInfo::MiscellaneousDevice) ||
+           (_roInfo.majorDeviceClass() == QBluetoothDeviceInfo::UncategorizedDevice);
 }
 
 /*

@@ -23,6 +23,8 @@ public:
     void        vDisconnectDevice2();
     qint64      uiBytesAvailable();
 
+    static bool bCompatible(const QBluetoothDeviceInfo &_roInfo);
+
 public slots:
     void onDeviceDiscovered (const QBluetoothDeviceInfo &_roInfo);
     void onDiscoveryFinished();

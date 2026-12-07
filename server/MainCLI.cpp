@@ -24,6 +24,8 @@
 #include <QSocketNotifier>
 #endif
 
+#include "InterfaceBluetoothSocket.h"
+#include "InterfaceSerialPort.h"
 #include "Server.h"
 
 #define STRINGIFY2(x) #x
@@ -240,7 +242,7 @@ static QString szResolveSerialPort(const QString &_szWantedPort)
     {
         for(const QSerialPortInfo &roPort : aoPorts)
         {
-            if((roPort.portName() == _szWantedPort) || (roPort.systemLocation() == _szWantedPort))
+            if((InterfaceSerialPort::szPortID(roPort) == _szWantedPort) || (roPort.portName() == _szWantedPort) || (roPort.systemLocation() == _szWantedPort))
                 return roPort.portName();
         }
 
@@ -268,28 +270,20 @@ static void vListSerialPorts()
     const QList<QSerialPortInfo> aoPorts = QSerialPortInfo::availablePorts();
     QString szAuto = szResolveSerialPort(QString());
 
-    QStringList aszOthers;
-
     printf("Serial ports:\n");
 
     for(const QSerialPortInfo &roPort : aoPorts)
     {
         if(!roPort.hasVendorIdentifier() && roPort.description().isEmpty())
-        {
-            aszOthers += roPort.portName();     // built-in ports (ttyS...)
-            continue;
-        }
+            continue;   // unidentified ports (built-in ttyS...): not listed, can still be given with -p
 
-        printf("  %-12s %s%s%s",
+        printf("  %-12s \"%s\"%s",
                qPrintable(roPort.portName()),
-               qPrintable(roPort.description()),
-               roPort.manufacturer().isEmpty() ? "" : qPrintable(" (" + roPort.manufacturer() + ")"),
+               qPrintable(InterfaceSerialPort::szPortID(roPort)),
                roPort.hasVendorIdentifier() ? qPrintable(QString::asprintf(" [%04X:%04X]", roPort.vendorIdentifier(), roPort.productIdentifier())) : "");
         printf("%s\n", roPort.portName() == szAuto ? "  <- automatic choice" : "");
     }
 
-    if(!aszOthers.isEmpty())
-        printf("  other ports: %s\n", qPrintable(aszOthers.join(' ')));
     if(szAuto.isEmpty())
         printf("No USB serial adapter (automatic choice).\n");
 }
@@ -321,6 +315,7 @@ int main(int argc, char *argv[])
         "  JIOServerCLI -i games.dsk\n"
         "  JIOServerCLI -d A=~/MSX/boot -d C=~/MSX/work -l jio.log\n"
         "  JIOServerCLI -i hd.img -r -p /dev/ttyUSB1\n"
+        "  JIOServerCLI -i hd.img -p \"FTDI USB Serial Converter FTB6SPL3\"\n"
         "  JIOServerCLI -i games.dsk -d A=~/MSX/boot --boot image");
     oParser.addHelpOption();
     oParser.addVersionOption();
@@ -335,10 +330,10 @@ int main(int argc, char *argv[])
     QCommandLineOption oNoAutoRetryOption("no-auto-retry", "The MSX does not retry the commands automatically (disk image).");
     QCommandLineOption oTimeoutOption("timeout", "Disk image: the MSX aborts a command after a time-out.");
     QCommandLineOption oSlowTxOption("slow-tx", "Disk image: slow transmission from the MSX.");
-    QCommandLineOption oPortOption({"p", "port"}, "Serial port to use (e.g. ttyUSB0, /dev/ttyUSB0, COM3). Default: first USB serial adapter (FTDI first).", "port");
+    QCommandLineOption oPortOption({"p", "port"}, "Serial port to use: name of the adapter between quotes as --list shows it (does not change from one boot to the next), or port (e.g. ttyUSB0, /dev/ttyUSB0, COM3). Default: first USB serial adapter (FTDI first).", "port");
     QCommandLineOption oBluetoothOption({"b", "bluetooth"}, "Connect by Bluetooth to the device <address> instead of a serial port.", "address");
     QCommandLineOption oListOption("list", "List the serial ports and exit.");
-    QCommandLineOption oScanOption("scan-bluetooth", "Search the Bluetooth devices, list them and exit.");
+    QCommandLineOption oScanOption("scan-bluetooth", "Search the Bluetooth serial modules (HC-05, HC-06...), list them and exit.");
     QCommandLineOption oLogOption({"l", "log"}, "Also write the log to <file> (appended).", "file");
     QCommandLineOption oQuietOption({"q", "quiet"}, "No log on the console.");
     QCommandLineOption oBriefOption("brief", "No details of the BDOS functions in the log.");
@@ -358,13 +353,29 @@ int main(int argc, char *argv[])
     if(oParser.isSet(oScanOption))
     {
         QBluetoothDeviceDiscoveryAgent oAgent;
+        QSet<QString>                  aszShown, aszHidden;
 
-        QObject::connect(&oAgent, &QBluetoothDeviceDiscoveryAgent::deviceDiscovered, [](const QBluetoothDeviceInfo &_roInfo)
+        QObject::connect(&oAgent, &QBluetoothDeviceDiscoveryAgent::deviceDiscovered, [&aszShown, &aszHidden](const QBluetoothDeviceInfo &_roInfo)
         {
-            printf("  %s  %s\n", qPrintable(_roInfo.address().toString()), qPrintable(_roInfo.name()));
+            QString szAddress = _roInfo.address().toString();
+
+            if(!InterfaceBluetoothSocket::bCompatible(_roInfo))
+            {
+                aszHidden += szAddress;
+                return;
+            }
+            if(aszShown.contains(szAddress)) return;
+            aszShown += szAddress;
+            printf("  %s  %s\n", qPrintable(szAddress), qPrintable(_roInfo.name()));
             fflush(stdout);
         });
-        QObject::connect(&oAgent, &QBluetoothDeviceDiscoveryAgent::finished, &oApplication, &QCoreApplication::quit);
+        QObject::connect(&oAgent, &QBluetoothDeviceDiscoveryAgent::finished, [&aszShown, &aszHidden, &oApplication]()
+        {
+            aszHidden -= aszShown;
+            if(!aszHidden.isEmpty())
+                printf("%d other devices not listed (not Bluetooth serial modules: phones, computers, audio, without name...)\n", int(aszHidden.size()));
+            oApplication.quit();
+        });
         QObject::connect(&oAgent, &QBluetoothDeviceDiscoveryAgent::errorOccurred, [&oAgent, &oApplication]()
         {
             fprintf(stderr, "Bluetooth error: %s\n", qPrintable(oAgent.errorString()));
