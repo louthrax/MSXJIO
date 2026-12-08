@@ -1,4 +1,5 @@
 #include <QSerialPortInfo>
+#include <QBluetoothLocalDevice>
 #include <QCoreApplication>
 
 #include "InterfaceBluetoothSocket.h"
@@ -216,6 +217,20 @@ void InterfaceBluetoothSocket::vScanDevices()
         emit log(eLogInfo, "Bluetooth discovery canceled");
     }
 
+    // Bluetooth off (or no adapter): nothing would be found, without any error from the discovery
+    QBluetoothLocalDevice oLocalDevice;
+
+    if(!oLocalDevice.isValid())
+    {
+        emit log(eLogWarning, "No Bluetooth adapter found");
+        return;
+    }
+    if(oLocalDevice.hostMode() == QBluetoothLocalDevice::HostPoweredOff)
+    {
+        emit log(eLogWarning, "Bluetooth is turned off: turn it on, then search again (refresh button)");
+        return;
+    }
+
     m_poDiscoveryAgent = new QBluetoothDeviceDiscoveryAgent(this);
 
     if (m_poDiscoveryAgent)
@@ -233,6 +248,17 @@ void InterfaceBluetoothSocket::vScanDevices()
             &QBluetoothDeviceDiscoveryAgent::finished,
             this,
             &InterfaceBluetoothSocket::onDiscoveryFinished
+        );
+
+        connect
+        (
+            m_poDiscoveryAgent,
+            &QBluetoothDeviceDiscoveryAgent::errorOccurred,
+            this,
+            [this](QBluetoothDeviceDiscoveryAgent::Error)
+            {
+                if(m_poDiscoveryAgent) emit log(eLogError, "Bluetooth discovery: " + m_poDiscoveryAgent->errorString());
+            }
         );
 
         m_poDiscoveryAgent->start();
