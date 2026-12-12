@@ -284,11 +284,12 @@ from the server, whatever it serves (disk image and/or directories): SHIFT+F2, F
 the tape player and a key: the loader and the ROM come in a few seconds and MSX-DOS 2 starts. It needs a server of the
 same version (older servers do not send the loader: *No answer from the JIO server*). The server sends the
 JIO-CAS.BIN built in it, or the BIN chosen with its **Tape BIN** button (e.g. another version of the ROM,
-**JIO-CAS.BIN** of `0_Builds`). No tape needed: the graphical server plays JIO-CAS.CAS (built in) on the default audio
-output with **Play JIO-CAS.CAS on the audio output** (**Tape BIN** page, about 12 s at 1200 bauds, 7 s at 2400
-bauds, 5 s at 3675 bauds): connect the audio output to the tape input of the MSX, press SHIFT+F2 then F5, click the button, press F5 when
-the MSX shows *Ok* (no hurry: the whole code of the tape is already loaded), and press a key on the MSX when the loader asks to
-stop the tape player.
+**JIO-CAS.BIN** of `0_Builds`). No tape needed: the graphical server plays JIO-CAS_AUDIO.CAS (built in: JIO-CAS.CAS
+without the question about the tape player) on the default audio output with **Play JIO-CAS.CAS on the audio output**
+(**Tape BIN** page, about 11 s at 1200 bauds, 7 s at 2400 bauds, 5 s at 3675 bauds): connect the audio output to the
+tape input of the MSX, press SHIFT+F2 then F5, click the button, and press F5 when the MSX shows *Ok* (no hurry: the
+whole code of the tape is already loaded). **JIO-CAS_AUDIO.CAS** of `0_Builds` is the same, to play with any audio
+player (not for a tape: the tape player would disturb JIO).
 
 Both tapes start with this BASIC file `run`: the code is after the end of its program (`10 DEFUSR=...:IF USR(0) THEN
 END`), one file for CLOAD. CLOAD has no `,R`, hence `RUN`. `BLOAD"CAS:",R` no longer loads them.

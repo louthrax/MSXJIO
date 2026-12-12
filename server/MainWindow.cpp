@@ -225,7 +225,7 @@ MainWindow::MainWindow() :
     {
         vUpdateCasPlayText(0);
         if(_szError.isEmpty())
-            vLog(eLogInfo, "JIO-CAS.CAS played: press a key on the MSX when it asks to stop the tape player\n");
+            vLog(eLogInfo, "JIO-CAS.CAS played\n");
         else
             vLog(eLogError, "JIO-CAS.CAS: " + _szError + "\n");
     });

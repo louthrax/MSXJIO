@@ -10,7 +10,7 @@
 # The MSX-DOS 2 ROM is built as by 0_Build.sh (JIO drives and local drives).
 # Results: out/<scenario>/ (screens, mock server log, JIO drive, floppy contents)
 #
-# JIOCAS_WAVE=<path of a .wav> (environment): JIO-CAS.CAS as the server plays it on the audio output (server/CasPlayer.cpp,
+# JIOCAS_WAVE=<path of a .wav> (environment): JIO-CAS_AUDIO.CAS as the server plays it on the audio output (server/CasPlayer.cpp,
 # mono, 16 bits), for jiocas_srv_wave*: skipped without it
 # REAL_SERVER=<path of JIOServerCLI> (environment): the real server (server/JIOServerCLI.pro) instead of mockserver.py, on a
 # pseudo terminal (realbridge.py between it and the bridge). The checks of the log of the mock server and the
@@ -61,8 +61,9 @@ make_bridge() { # map output
 }
 
 # Address of a routine of JIOTIME.COM (map file)
-# TOOL_MAP: one or more map files (separated by spaces): the addresses of all (separated by spaces)
-tool_addr() { local m; for m in $TOOL_MAP; do grep -E "^$1 " "$m" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/'; done | tr '\n' ' ' | sed 's/ $//'; }
+# TOOL_MAP: one or more map files (separated by spaces): the addresses of all (separated by spaces), each once (the
+# two variants of jioboot.asm end at the same address: same serial routines)
+tool_addr() { local m; for m in $TOOL_MAP; do grep -E "^$1 " "$m" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/'; done | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/ $//'; }
 # Offset of a routine in the resident stub or driver of JIO.COM (map or symbol file)
 nfs_offset() { grep -E "^$1 " "$NFS_MAP" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/'; }
 
@@ -106,9 +107,11 @@ prepare_files() {
     JIOROM="$OUT/jiorom/clients/JIO_ROM/0_Builds/JIO-ROM.COM"
     JIOCAS="$OUT/jiorom/clients/JIO_CAS/0_Builds/JIO-ROM.CAS"
     JIOCAS_SRV="$OUT/jiorom/clients/JIO_CAS/0_Builds/JIO-CAS.CAS"
+    JIOCAS_SRV_AUDIO="$OUT/jiorom/clients/JIO_CAS/0_Builds/JIO-CAS_AUDIO.CAS"
     JIOCAS_BIN="$OUT/jiorom/clients/JIO_CAS/0_Builds/JIO-CAS.BIN"
     # JIO-CAS.CAS: the code on the tape (jioboot.asm) and the loader it reads from the server (jiocas.asm)
-    JIOCAS_SRV_MAP="$OUT/jiorom/clients/JIO_CAS/0_Temp/server/JIOBOOT.map $OUT/jiorom/clients/JIO_CAS/0_Temp/server/JIOCAS.map"
+    JIOCAS_SRV_MAP="$OUT/jiorom/clients/JIO_CAS/0_Temp/server/JIOBOOT.map $OUT/jiorom/clients/JIO_CAS/0_Temp/server/JIOBOOT_AUDIO.map"
+    JIOCAS_SRV_MAP="$JIOCAS_SRV_MAP $OUT/jiorom/clients/JIO_CAS/0_Temp/server/JIOCAS.map"
     JIOROM_MAP="$OUT/jiorom/clients/JIO_MSX-DOS/0_Temp/dos2_ram/jio_dos2_ram.map"
     cp "$MSXDOS2_FILES/MSXDOS2.SYS" "$MSXDOS2_FILES/COMMAND2.COM" "$OUT/base/"
     printf 'Hello from the JIO server!\r\nSecond line.\r\n' > "$OUT/base/hello.txt"
@@ -679,11 +682,13 @@ PYEOF
 # loader (TOOL_MAP: its map). [no file]: no BIN on the server: "not found", back to BASIC (real server, REAL_SERVER:
 # no --bin, the BIN built in the server is served, MSX-DOS 2 starts).
 # IMAGE_MODE (environment): the server serves a disk image only, the BIN is served too, MSX-DOS 2 boots from the image.
-# TAPE_WAVE (environment): wave of JIO-CAS.CAS as the server plays it (server/CasPlayer.cpp), played without motor
+# TAPE_AUDIO (environment): JIO-CAS_AUDIO.CAS (played by the server: no STOP asked) instead of JIO-CAS.CAS.
+# TAPE_WAVE (environment): wave of JIO-CAS_AUDIO.CAS as the server plays it (server/CasPlayer.cpp), played without motor
 # control instead of the .CAS file (RUN pressed 5 s after Ok: the whole code of the tape is in the BASIC file run)
 test_jiocas_srv() { # name machine "slots" description [no file]
     wanted "$1" || return
     local bin=$JIOCAS_BIN nofile=${5:-} tape=$JIOCAS_SRV
+    [ -n "${TAPE_AUDIO:-}" ] && tape=$JIOCAS_SRV_AUDIO
     [ -n "$nofile" ] && bin=""
     [ -n "${REAL_SERVER:-}" ] && nofile=""
     if [ -n "${TAPE_WAVE:-}" ]; then
@@ -696,7 +701,11 @@ test_jiocas_srv() { # name machine "slots" description [no file]
     local d="$OUT/$1"
     begin_checks "$1"
     check "BASIC file run loaded by CLOAD\"run (SHIFT+F2, F5)" "$(has_text "$d/screen_ok.txt" 'Found:run' && echo ok)"
-    check "code on the tape started, then: STOP on the tape player, press a key" "$(has_text "$d/screen_key1.txt" 'Press STOP on the tape player,' && echo ok)"
+    if [ -n "${TAPE_AUDIO:-}" ]; then
+        check "JIO-CAS_AUDIO.CAS: no STOP asked" "$( ! has_text "$d/screens.txt" 'Press STOP' && [ ! -f "$d/screen_key1.txt" ] && echo ok)"
+    else
+        check "code on the tape started, then: STOP on the tape player, press a key" "$(has_text "$d/screen_key1.txt" 'Press STOP on the tape player,' && echo ok)"
+    fi
     mock_check "loader read from the server (COMMAND_LOADER; started: it reads the BIN)" "$(grep -q '^LOADER [1-9]' "$d/server.log" && echo ok)"
     if [ -n "$nofile" ]; then
         check "file not found on the server, back to BASIC" "$(has_text "$d/screen_80.txt" 'JIO-CAS.BIN... not found' && echo ok)"
@@ -848,8 +857,9 @@ JIOROM_BOOT=1 TIME_SHIFT=15 test_cas2tape cas2tape_jiorom "$JIOROM" "$JIOROM_MAP
 test_jiocas_srv jiocas_srv     Philips_VG_8235  ""                     "VG-8235 booted with SHIFT, JIO-CAS.CAS: ROM read from the server (COMMAND_BIN)"
 test_jiocas_srv jiocas_srv_msx1 Philips_VG_8020 "-ext ram1mb"          "VG-8020 (MSX1) + 1 MB mapper, JIO-CAS.CAS: ROM read from the server"
 test_jiocas_srv jiocas_srv_nofile Philips_VG_8235 ""                   "VG-8235 booted with SHIFT, JIO-CAS.CAS without BIN on the server: not found" nofile
-TAPE_RUN_DELAY=5 TAPE_WAVE=${JIOCAS_WAVE:-none} test_jiocas_srv jiocas_srv_wave Philips_VG_8235 "" "VG-8235 booted with SHIFT, wave of JIO-CAS.CAS (JIOCAS_WAVE): SHIFT+F2, F5, F5 5 s after Ok"
-TAPE_RUN_DELAY=5 TAPE_WAVE=${JIOCAS_WAVE:-none} test_jiocas_srv jiocas_srv_wave_msx1 Philips_VG_8020 "-ext ram1mb" "VG-8020 (MSX1) + 1 MB mapper, wave of JIO-CAS.CAS (JIOCAS_WAVE): SHIFT+F2, F5, F5 5 s after Ok"
+TAPE_AUDIO=1 test_jiocas_srv jiocas_srv_audio Philips_VG_8235 "" "VG-8235 booted with SHIFT, JIO-CAS_AUDIO.CAS (played by the server): no STOP asked"
+TAPE_AUDIO=1 TAPE_RUN_DELAY=5 TAPE_WAVE=${JIOCAS_WAVE:-none} test_jiocas_srv jiocas_srv_wave Philips_VG_8235 "" "VG-8235 booted with SHIFT, wave of JIO-CAS_AUDIO.CAS (JIOCAS_WAVE): SHIFT+F2, F5, F5 5 s after Ok"
+TAPE_AUDIO=1 TAPE_RUN_DELAY=5 TAPE_WAVE=${JIOCAS_WAVE:-none} test_jiocas_srv jiocas_srv_wave_msx1 Philips_VG_8020 "-ext ram1mb" "VG-8020 (MSX1) + 1 MB mapper, wave of JIO-CAS_AUDIO.CAS (JIOCAS_WAVE): SHIFT+F2, F5, F5 5 s after Ok"
 IMAGE_MODE=1 test_jiocas_srv jiocas_srv_image Philips_VG_8235 ""        "VG-8235 booted with SHIFT, JIO-CAS.CAS, server serving a disk image only: BIN served, boot from the image"
 test_jiocas    jiocas_dos     Philips_VG_8235  ""                      "VG-8235 with MSX-DOS 1, JIO-ROM.CAS: message, nothing loaded" noshift
 JIOROM_BOOT=1 TIME_SHIFT=15 RESET_TIME=40 test_ramdisk jiorom_ramdisk   "$JIOROM" "$JIOROM_MAP" Philips_VG_8235  "" "VG-8235, JIO-ROM.COM, RAMDISK (H: on the server), MSX reset" 360

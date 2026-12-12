@@ -16,7 +16,8 @@ set -euo pipefail
 # TAPE_ADR. It is in the BASIC file run, after the program (10 DEFUSR=...:IF USR(0) THEN END) and cload.asm, which
 # copies it to its address and starts it (basic_file): one file to load (CLOAD has no ,R: RUN typed once it is loaded,
 # no hurry).
-# JIO-ROM.CAS, JIO-CAS.CAS, JIO-CAS.BIN in 0_Builds, intermediate files in 0_Temp
+# JIO-CAS_AUDIO.CAS: JIO-CAS.CAS for an audio player (the server, a phone...), not for a tape: no STOP asked.
+# JIO-ROM.CAS, JIO-CAS.CAS, JIO-CAS_AUDIO.CAS, JIO-CAS.BIN in 0_Builds, intermediate files in 0_Temp
 
 cd "$(dirname "$0")"
 
@@ -125,43 +126,46 @@ echo "0_Builds/JIO-ROM.CAS"
 mkdir -p "$OBJ/server"
 z88dk-z80asm -b -d -l -m -DSERVER -O"$OBJ/server" -o=JIOCAS.BIN jiocas.asm
 TAPE_ADR=$(awk '/^TAPE_ADR / { print strtonum("0x" substr($3,2)) }' "$OBJ/server/JIOCAS.map")
-# jioboot.asm, ending just below TAPE_ADR: BLOAD image JIOBOOT.BLD
-python3 - "$OBJ/server" "$TAPE_ADR" <<'PYEOF'
+# jioboot.asm, ending just below TAPE_ADR: BLOAD image <name>.BLD, then the data of the BASIC file run <name>.CLD
+make_boot() { # name, options of the assembler
+    python3 - "$OBJ/server" "$TAPE_ADR" "$@" <<'PYEOF'
 import struct, subprocess, sys
-d, tape = sys.argv[1], int(sys.argv[2])
+d, tape, name, options = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4:]
 def boot(start):
-    subprocess.run(['z88dk-z80asm', '-b', '-m', '-O' + d, '-o=JIOBOOT.BIN', '-DTAPE_ADR=%d' % tape, '-DBOOT_ADR=%d' % start,
-                    'jioboot.asm'], check=True)
-    return open(d + '/JIOBOOT.BIN', 'rb').read()
+    subprocess.run(['z88dk-z80asm', '-b', '-m', '-O' + d, '-o=%s.BIN' % name, '-DTAPE_ADR=%d' % tape, '-DBOOT_ADR=%d' % start]
+                   + options + ['jioboot.asm'], check=True)
+    return open('%s/%s.BIN' % (d, name), 'rb').read()
 start = tape - len(boot(0))
 code = boot(start)
-open(d + '/JIOBOOT.BLD', 'wb').write(struct.pack('<HHH', start, start + len(code) - 1, start) + code)
-print('jioboot: %d bytes' % len(code))
+open('%s/%s.BLD' % (d, name), 'wb').write(struct.pack('<HHH', start, start + len(code) - 1, start) + code)
+print('%s: %d bytes' % (name, len(code)))
 PYEOF
-basic_file "$OBJ/server/JIOBOOT.BLD" "$OBJ/server/JIOBOOT.CLD"
-python3 - "$OBJ/server/JIOCAS.BIN" ../JIO_MSX-DOS/0_Temp/jio_dos2_ram.rom ./0_Builds/JIO-CAS.CAS ./0_Builds/JIO-CAS.BIN \
-    "$OBJ/server/JIOBOOT.CLD" <<'PYEOF'
+    basic_file "$OBJ/server/$1.BLD" "$OBJ/server/$1.CLD"
+}
+make_boot JIOBOOT
+make_boot JIOBOOT_AUDIO -DAUDIO
+python3 - "$OBJ/server/JIOCAS.BIN" ../JIO_MSX-DOS/0_Temp/jio_dos2_ram.rom ./0_Builds/JIO-CAS.BIN \
+    "$OBJ/server/JIOBOOT.CLD" ./0_Builds/JIO-CAS.CAS "$OBJ/server/JIOBOOT_AUDIO.CLD" ./0_Builds/JIO-CAS_AUDIO.CAS <<'PYEOF'
 import struct, sys
 loader = open(sys.argv[1], 'rb').read()
 rom = open(sys.argv[2], 'rb').read()
 header = bytes([0x1F, 0xA6, 0xDE, 0xBA, 0xCC, 0x13, 0x7D, 0x74])
-cas = bytearray()
-def block(data):
-    cas.extend(header)
-    cas.extend(data)
-    cas.extend(bytes(-len(cas) % 8))
 # BASIC file run with jioboot.asm (CLOAD"run: SHIFT+F2 then F5, then RUN: F5)
-block(bytes([0xD3] * 10) + b'run   ')
-block(open(sys.argv[5], 'rb').read())
-open(sys.argv[3], 'wb').write(cas)
+for cld, out in ((sys.argv[4], sys.argv[5]), (sys.argv[6], sys.argv[7])):
+    cas = bytearray()
+    for data in (bytes([0xD3] * 10) + b'run   ', open(cld, 'rb').read()):
+        cas.extend(header)
+        cas.extend(data)
+        cas.extend(bytes(-len(cas) % 8))
+    open(out, 'wb').write(cas)
 # BIN: ROM, kernel, their 16-bit sums (COMMAND_BIN), then the loader and its 16-bit sum (COMMAND_LOADER: the server
 # sends the loader of its built-in BIN, whatever BIN is chosen)
-open(sys.argv[4], 'wb').write(rom[:32768] + struct.pack('<HH', sum(rom[:16384]) & 0xFFFF, sum(rom[16384:32768]) & 0xFFFF)
+open(sys.argv[3], 'wb').write(rom[:32768] + struct.pack('<HH', sum(rom[:16384]) & 0xFFFF, sum(rom[16384:32768]) & 0xFFFF)
                               + loader + struct.pack('<H', sum(loader) & 0xFFFF))
 print('JIO-CAS: loader %d bytes (from the server)' % len(loader))
 PYEOF
-echo "0_Builds/JIO-CAS.CAS, 0_Builds/JIO-CAS.BIN"
+echo "0_Builds/JIO-CAS.CAS, 0_Builds/JIO-CAS_AUDIO.CAS, 0_Builds/JIO-CAS.BIN"
 
-# The server embeds 0_Builds/JIO-CAS.BIN (COMMAND_BIN, served to JIO-CAS.CAS when no other BIN is chosen; COMMAND_LOADER:
-# the loader at its end, always from the built-in BIN) and
-# 0_Builds/JIO-CAS.CAS (played on the audio output by the graphical server) straight from here: server/Bin.qrc, Cas.qrc
+# The server embeds 0_Builds/JIO-CAS.BIN (COMMAND_BIN, served to JIO-CAS.CAS when no other BIN is chosen;
+# COMMAND_LOADER: the loader at its end, always from the built-in BIN) and 0_Builds/JIO-CAS_AUDIO.CAS (played on the
+# audio output by the graphical server: no tape player, no STOP asked) straight from here: server/Bin.qrc, Cas.qrc

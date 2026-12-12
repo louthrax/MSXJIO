@@ -1,0 +1,13 @@
+JIO-CAS_AUDIO.CAS - JIO-CAS.CAS for an audio player
+
+JIO-CAS.CAS without the question "Press STOP on the tape player, then press a key": the loader is read from the
+server as soon as RUN is typed. For an audio player connected to the tape input of the MSX (the computer, a phone...),
+not for a tape: a tape player with its PLAY key down disturbs JIO on the joystick ports.
+
+The graphical JIOServer has it built in and plays it with "Play JIO-CAS.CAS on the audio output" (Tape BIN page).
+
+1. In MSX BASIC: SHIFT+F2 then F5 (CLOAD"run), then play the file.
+2. F5 (RUN) when the MSX shows Ok.
+3. The loader and the ROM come from the server in a few seconds and MSX-DOS 2 starts.
+
+Needs a JIOServer of the same version, and a memory mapper of at least 128 KB (see JIO-CAS.CAS).

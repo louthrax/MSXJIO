@@ -9,9 +9,10 @@ JIOServer of the same version (an older one does not send the loader: "No answer
 2. Press STOP on the tape player and a key when asked.
 3. The loader and the ROM come from the server in a few seconds and MSX-DOS 2 starts.
 
-No tape needed: the graphical server plays JIO-CAS.CAS (built in) on the audio output of the computer ("Play JIO-CAS.CAS
-on the audio output", Tape BIN page, about 12 s at 1200 bauds, 7 s at 2400 bauds, 5 s at 3675 bauds): connect it to the tape input of
-the MSX, press SHIFT+F2 then F5, click the button, and press F5 when the MSX shows Ok (no hurry).
+No tape needed: the graphical server plays JIO-CAS_AUDIO.CAS (built in, see it) on the audio output of the computer
+("Play JIO-CAS.CAS on the audio output", Tape BIN page, about 11 s at 1200 bauds, 7 s at 2400 bauds, 5 s at 3675
+bauds): connect it to the tape input of the MSX, press SHIFT+F2 then F5, click the button, and press F5 when the MSX
+shows Ok (no hurry).
 
 The server sends the JIO-CAS.BIN built in it, or the BIN chosen with its Tape BIN button (--bin of JIOServerCLI).
 Same requirement as JIO-ROM.CAS: a memory mapper of at least 128 KB. Same limits as JIO-ROM.COM: a program that calls

@@ -4,8 +4,9 @@
 ; with SERVER) is read from the JIO server (COMMAND_LOADER: built in the server, its 16-bit sum at the end), checked,
 ; and started at TAPE_ADR with A = the serial line found. Much shorter on the tape than the loader.
 ; Serial lines tried as the loader did: JIO cartridge (if its I/O register is found), joystick port 2, joystick port 1.
-; Assembled by 0_Build.sh with BOOT_ADR (this code, ending just below TAPE_ADR) and TAPE_ADR. An error message returns
-; to BASIC.
+; Assembled by 0_Build.sh with BOOT_ADR (this code, ending just below TAPE_ADR) and TAPE_ADR, and with AUDIO for
+; JIO-CAS_AUDIO.CAS (played by the server on its audio output: no tape player to stop). An error message returns to
+; BASIC.
 ; ------------------------------------------------------------------------------
 
 CHGET		equ	009Fh
@@ -17,13 +18,15 @@ TRIES		equ	6		; time-outs of bJIOReceive (about 0.8 s each) for the loader
 
 		org	BOOT_ADR
 
+	IFNDEF AUDIO
 		; the cassette input, read with the joystick port by JIO (PSG register 14), gets noise from the tape
 		; player as long as its PLAY key is down (even with the motor stopped by the MSX): STOP pressed on the
-		; player, then a key
+		; player, then a key (AUDIO: played by the server on its audio output, no tape player, not asked)
 		ld	de,MSG_STOP
 		call	PrintString
 		call	KILBUF
 		call	CHGET
+	ENDIF
 		ld	de,MSG_READ
 		call	PrintString
 
@@ -155,8 +158,10 @@ CART_PORTS:	defb	00h,20h,30h,0FFh
 REQ_LOADER:	defb	"JIO",0,COMMAND_LOADER
 REQ_LOADER_END:
 
+	IFNDEF AUDIO
 MSG_STOP:	defb	"Press STOP on the tape player,",13,10
 		defb	"then press a key",13,10,"$"
+	ENDIF
 MSG_READ:	defb	"Reading the loader... $"
 MSG_OK:		defb	"OK",13,10,"$"
 MSG_NOANSWER:	defb	13,10,"No answer from the JIO server",13,10,"$"
