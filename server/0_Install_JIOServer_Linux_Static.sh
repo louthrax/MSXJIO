@@ -6,7 +6,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_NAME="JIOServer"
 BUILD_VERSION="$(<"$SCRIPT_DIR/Version.txt")"
-PACKAGE="$SCRIPT_DIR/0_Builds/${PROJECT_NAME}_LinuxStatic_${BUILD_VERSION}.zip"
+PACKAGE="$SCRIPT_DIR/0_Builds/${PROJECT_NAME}_${BUILD_VERSION}_LinuxStatic.zip"
 INSTALL_DIR="$HOME/bin"
 
 "$SCRIPT_DIR/0_Build_JIOServer_Linux_Static.sh"
