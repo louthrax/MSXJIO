@@ -397,10 +397,10 @@ MainWindow::MainWindow() :
     m_poUI->serveDirectoriesButton->setToolTip("Host directories served as drives A: to H: (JIO MSX-DOS 2 ROMs with remote file system, JIO.COM).\nThe disk image, the directories and the tape BIN are all served together.");
     m_poUI->serveBinButton->setToolTip("BIN read by the tape loader JIO-CAS.CAS (JIO MSX-DOS 2 ROM run in RAM).\nThe disk image, the directories and the tape BIN are all served together.");
     m_poUI->preferredBootComboBox->setToolTip("What the JIO MSX-DOS 2 ROMs boot from when a disk image and directories are both served\n(the one served if only one is). The JIO MSX-DOS 1 ROMs always use the disk image.\nApplied at MSX startup.");
-    m_poUI->binPathLineEdit->setToolTip("BIN served to the tape loader JIO-CAS.CAS (empty: JIO-CAS.BIN built in the server).");
+    m_poUI->binPathLineEdit->setToolTip("BIN served to the tape loader JIO-CAS.CAS (empty: the JIO ROM built in the server).");
     m_poUI->binSelectPushButton->setToolTip("Select the BIN to serve to the tape loader JIO-CAS.CAS.");
-    m_poUI->binEjectPushButton->setToolTip("Serve the JIO-CAS.BIN built in the server.");
-    m_poUI->casBaudsComboBox->setToolTip("Speed of JIO-CAS.CAS on the audio output, read by the BIOS of the MSX.\n1200 bauds: the most reliable. 2400 bauds: standard speed, faster.\n3800 bauds: beyond the MSX standard, may not load (depends on the MSX and on the audio output).");
+    m_poUI->binEjectPushButton->setToolTip("Serve the JIO ROM built in the server.");
+    m_poUI->casBaudsComboBox->setToolTip("Speed of JIO-CAS.CAS on the audio output, read by the BIOS of the MSX.\n1200 bauds: the most reliable. 2400 bauds: standard speed, faster.\n3675 bauds: beyond the MSX standard, may not load (depends on the MSX and on the audio output).");
     m_poUI->casPlayPushButton->setToolTip("Play the tape loader JIO-CAS.CAS (built in the server) on the default audio output, connected to the\ntape input of the MSX: press SHIFT+F2 then F5 on the MSX first (CLOAD\"run),\nthen F5 (RUN) once it shows Ok. The ROM is then read from this server.");
     m_poUI->fileSelectPushButton->setToolTip("Select the disk image to serve.");
     m_poUI->connectPushButton->setToolTip("Connect to the MSX.");
@@ -844,7 +844,7 @@ void MainWindow::onButtonClicked()
     {
         m_poServer->vSetBinPath(QString());
         vUpdateBinPathText();
-        vLog(eLogInfo, "Tape BIN: JIO-CAS.BIN built in the server\n");
+        vLog(eLogInfo, "Tape BIN: JIO ROM built in the server\n");
     }
     else if(poSender == m_poUI->unlockPushButton)
     {

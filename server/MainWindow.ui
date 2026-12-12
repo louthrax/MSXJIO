@@ -1617,7 +1617,7 @@
          <bool>true</bool>
         </property>
         <property name="placeholderText">
-         <string>JIO-CAS.BIN built in the server</string>
+         <string>JIO ROM built in the server</string>
         </property>
        </widget>
       </item>
@@ -1742,7 +1742,7 @@
           </item>
           <item>
            <property name="text">
-            <string>3800 bauds</string>
+            <string>3675 bauds</string>
            </property>
           </item>
          </widget>
