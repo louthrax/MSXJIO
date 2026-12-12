@@ -271,19 +271,26 @@ MSX-DOS 2 starts as if the ROM was in a slot.
   can find it too small (Maniac Mansion MSX needs more than 512 KB with JIO-ROM).
 
 **JIO-ROM.CAS**, the tape version, does the same on an MSX without disk drive (or with its disk ROM disabled by holding
-SHIFT at boot): write it to a tape (or play it with a cassette interface), then in MSX BASIC type `BLOAD"CAS:",R`.
-The ROM is read from the tape (about 27 KB, compressed: two or three minutes) and checked (*Tape read error* or
-*Checksum error*: rewind and try again). Then press STOP on the tape player and press a key: MSX-DOS 2 starts (see
-below: the tape player disturbs JIO as long as its PLAY key is down). Same requirement: a memory mapper of at least
-128 KB in the RAM slot of pages 2 and 3. If MSX-DOS is already there, it tells you to use JIO-ROM.COM.
+SHIFT at boot): write it to a tape (or play it with a cassette interface), then in MSX BASIC press **SHIFT+F2**
+(`cload"`) then **F5** (`run` and RETURN): `CLOAD"run` loads a small BASIC file with the loader in it. Press **F5**
+(`RUN`) when the MSX shows *Ok*. The ROM is read from the tape (about 27 KB, compressed: two or three minutes) and
+checked (*Tape read error* or *Checksum error*: rewind and try again). Then press STOP on the tape player and press a
+key: MSX-DOS 2 starts (see below: the tape player disturbs JIO as long as its PLAY key is down). Same requirement: a
+memory mapper of at least 128 KB in the RAM slot of pages 2 and 3. If MSX-DOS is already there, it tells you to use
+JIO-ROM.COM.
 
-**JIO-CAS.CAS** is much faster: only a small loader is on the tape (about 1.5 KB, compressed: a few seconds), the ROM is read from the
-server, whatever it serves (disk image and/or directories): `BLOAD"CAS:",R`, press STOP on the tape player and a key:
-the ROM comes in a few seconds and MSX-DOS 2 starts. The server sends the JIO-CAS.BIN built in it, or the BIN chosen
-with its **Tape BIN** button (e.g. another version of the ROM, **JIO-CAS.BIN** of `0_Builds`). No tape needed: the
-graphical server plays JIO-CAS.CAS (built in) on the default audio output with **Play JIO-CAS.CAS on the audio
-output** (**Tape BIN** page, about 18 s at 1200 bauds, 10 s at 2400 bauds): connect the audio output to the tape input of the MSX, type
-`BLOAD"CAS:",R`, click the button, and press a key on the MSX when the loader asks to stop the tape player.
+**JIO-CAS.CAS** is much faster: only a small loader is on the tape (about 1.5 KB, compressed: a few seconds), the ROM
+is read from the server, whatever it serves (disk image and/or directories): SHIFT+F2, F5, then F5 after *Ok*, press
+STOP on the tape player and a key: the ROM comes in a few seconds and MSX-DOS 2 starts. The server sends the
+JIO-CAS.BIN built in it, or the BIN chosen with its **Tape BIN** button (e.g. another version of the ROM,
+**JIO-CAS.BIN** of `0_Builds`). No tape needed: the graphical server plays JIO-CAS.CAS (built in) on the default audio
+output with **Play JIO-CAS.CAS on the audio output** (**Tape BIN** page, about 19 s at 1200 bauds, 10 s at 2400
+bauds): connect the audio output to the tape input of the MSX, press SHIFT+F2 then F5, click the button, press F5 when
+the MSX shows *Ok* (no hurry: the whole loader is already loaded), and press a key on the MSX when the loader asks to
+stop the tape player.
+
+Both tapes start with this BASIC file `run`: the loader is after the end of its program (`10 DEFUSR=...:IF USR(0) THEN
+END`), one file for CLOAD. CLOAD has no `,R`, hence `RUN`. `BLOAD"CAS:",R` no longer loads them.
 
 ### If the link is lost
 

@@ -4,7 +4,8 @@ Tape version of JIO-ROM.COM, for an MSX without disk drive (or with its disk ROM
 The whole JIO MSX-DOS 2 ROM is on the tape (about 27 KB, compressed: two or three minutes to load).
 
 1. Write it to a tape (or play it with a cassette interface).
-2. In MSX BASIC: BLOAD"CAS:",R
+2. In MSX BASIC: SHIFT+F2 then F5 (CLOAD"run: loads the BASIC file "run" with the loader in it), then F5 (RUN) when
+   the MSX shows Ok.
 3. The ROM is read and checked ("Tape read error" or "Checksum error": rewind and try again).
 4. Press STOP on the tape player (it disturbs JIO on the joystick ports while PLAY is down), then a key: MSX-DOS 2
    starts.

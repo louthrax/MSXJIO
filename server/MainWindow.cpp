@@ -401,7 +401,7 @@ MainWindow::MainWindow() :
     m_poUI->binSelectPushButton->setToolTip("Select the BIN to serve to the tape loader JIO-CAS.CAS.");
     m_poUI->binEjectPushButton->setToolTip("Serve the JIO-CAS.BIN built in the server.");
     m_poUI->casBaudsComboBox->setToolTip("Speed of JIO-CAS.CAS on the audio output, read by the BIOS of the MSX.\n1200 bauds: the most reliable. 2400 bauds: standard speed, faster.\n3800 bauds: beyond the MSX standard, may not load (depends on the MSX and on the audio output).");
-    m_poUI->casPlayPushButton->setToolTip("Play the tape loader JIO-CAS.CAS (built in the server) on the default audio output, connected to the\ntape input of the MSX: type BLOAD\"CAS:\",R on the MSX first. The ROM is then read from this server.");
+    m_poUI->casPlayPushButton->setToolTip("Play the tape loader JIO-CAS.CAS (built in the server) on the default audio output, connected to the\ntape input of the MSX: press SHIFT+F2 then F5 on the MSX first (CLOAD\"run),\nthen F5 (RUN) once it shows Ok. The ROM is then read from this server.");
     m_poUI->fileSelectPushButton->setToolTip("Select the disk image to serve.");
     m_poUI->connectPushButton->setToolTip("Connect to the MSX.");
     m_poUI->imagePathLineEdit->setToolTip("Path to the disk image to serve.");
@@ -835,7 +835,7 @@ void MainWindow::onButtonClicked()
             int iBauds = iCasBauds();
 
             if(m_poCasPlayer->bPlay(":/bin/JIO-CAS.CAS", iBauds, szError))
-                vLog(eLogInfo, QString("Playing JIO-CAS.CAS at %1 bauds on %2, %3 Hz (BLOAD\"CAS:\",R on the MSX)\n").arg(iBauds).arg(m_poCasPlayer->szDeviceName()).arg(m_poCasPlayer->iSampleRate()));
+                vLog(eLogInfo, QString("Playing JIO-CAS.CAS at %1 bauds on %2, %3 Hz (on the MSX: SHIFT+F2, F5, then F5 after Ok)\n").arg(iBauds).arg(m_poCasPlayer->szDeviceName()).arg(m_poCasPlayer->iSampleRate()));
             else
                 vLog(eLogError, "JIO-CAS.CAS: " + szError + "\n");
         }

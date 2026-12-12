@@ -1,12 +1,13 @@
 ; ------------------------------------------------------------------------------
 ; jiocas.asm
 ; Loader of JIO-ROM.CAS and JIO-CAS.CAS: starts MSX-DOS 2 with the JIO MSX-DOS 2 ROM on a MSX without MSX-DOS (no disk
-; drive, or disk ROMs disabled with SHIFT at boot), from MSX BASIC: BLOAD"CAS:",R (with MSX-DOS 1: JIO-ROM.COM)
+; drive, or disk ROMs disabled with SHIFT at boot), from MSX BASIC: CLOAD"run then RUN (SHIFT+F2, F5, F5) (with
+; MSX-DOS 1: JIO-ROM.COM)
 ;
-; JIO-ROM.CAS (0_Build.sh): this loader (BLOAD file JIOROM, at TAPE_ADR), then two data blocks read by the loader
+; JIO-ROM.CAS (0_Build.sh): this loader (BASIC file run, cload.asm, at TAPE_ADR), then two data blocks read by the loader
 ; with the tape routines of the BIOS: the ROM and its kernel (16 KB each, compressed with BitBuster as in SofaCas),
 ; put in their segments (see common/ramrom_boot.asm).
-; JIO-CAS.CAS (assembled with SERVER): this loader only (BLOAD file JIOCAS), the ROM and its kernel are read from the
+; JIO-CAS.CAS (assembled with SERVER): this loader only (BASIC file run), the ROM and its kernel are read from the
 ; JIO server (COMMAND_BIN: BIN chosen on the server, JIO-CAS.BIN built in by default), much faster. Served whatever
 ; the server serves (disk image and/or directories).
 ; Needs a memory mapper of 128 KB (7 segments at least) in the RAM slot of pages 2 and 3.

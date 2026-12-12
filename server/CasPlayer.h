@@ -15,7 +15,7 @@ class QTimer;
 /*
  =======================================================================================================================
     .CAS file played on the default audio output, as an MSX tape (FSK at 1200, 2400 or more bauds, as cas2wav and openMSX): to connect
-    to the tape input of the MSX (BLOAD"CAS:",R)
+    to the tape input of the MSX (CLOAD"run then RUN for JIO-CAS.CAS)
  =======================================================================================================================
  */
 class CasPlayer :

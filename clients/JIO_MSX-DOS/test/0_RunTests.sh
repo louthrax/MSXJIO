@@ -10,6 +10,8 @@
 # The MSX-DOS 2 ROM is built as by 0_Build.sh (JIO drives and local drives).
 # Results: out/<scenario>/ (screens, mock server log, JIO drive, floppy contents)
 #
+# JIOCAS_WAVE=<path of a .wav> (environment): JIO-CAS.CAS as the server plays it on the audio output (server/CasPlayer.cpp,
+# mono, 16 bits), for jiocas_srv_wave*: skipped without it
 # REAL_SERVER=<path of JIOServerCLI> (environment): the real server (server/JIOServerCLI.pro) instead of mockserver.py, on a
 # pseudo terminal (realbridge.py between it and the bridge). The checks of the log of the mock server and the
 # JIOTIME scenarios (date of the mock server) are skipped.
@@ -627,15 +629,15 @@ test_sri() { # name rom map machine slots description
     end_checks "$1" "$6"
 }
 
-# JIO-ROM.CAS (clients/JIO_CAS, tape version of JIO-ROM.COM) in the cassette player, BLOAD"CAS:",R from MSX BASIC: SHIFT held at boot
+# JIO-ROM.CAS (clients/JIO_CAS, tape version of JIO-ROM.COM) in the cassette player, CLOAD"run and RUN from MSX BASIC (SHIFT+F2, F5, F5): SHIFT held at boot
 # (disk ROM disabled), the ROM is read from the tape, MSX-DOS 2 starts with the JIO drive A:. Without SHIFT, MSX-DOS 1 of
 # the disk ROM is there: message, nothing loaded.
 # CAS_CORRUPT (environment): one bit of the compressed ROM block changed in a copy of the tape image: "Checksum error"
 # (sum of the compressed bytes, checked before the decompression)
 test_jiocas() { # name machine "slots" description [no SHIFT at boot]
     wanted "$1" || return
-    local shift=1 tt=10 first=20 cas=$JIOCAS
-    [ -n "${5:-}" ] && shift="" tt=25 first=40
+    local shift=1 tt=10 cas=$JIOCAS
+    [ -n "${5:-}" ] && shift="" tt=25
     if [ -n "${CAS_CORRUPT:-}" ]; then
         cas="$OUT/JIO-ROM_corrupt.CAS"
         python3 - "$JIOCAS" "$cas" <<'PYEOF'
@@ -643,46 +645,54 @@ import sys
 d = bytearray(open(sys.argv[1], 'rb').read())
 header = bytes([0x1F, 0xA6, 0xDE, 0xBA, 0xCC, 0x13, 0x7D, 0x74])
 blocks = [i for i in range(0, len(d), 8) if d[i:i + 8] == header]
-d[blocks[2] + 8 + 1000] ^= 0x10      # one bit of the ROM block
+d[blocks[2] + 8 + 1000] ^= 0x10      # one bit of the ROM block (after the BASIC file run with the loader)
 open(sys.argv[2], 'wb').write(d)
 PYEOF
     fi
-    TAPE_TIME=$tt SHIFT_BOOT=$shift EXTRA_SCRIPT="$TEST/tcl/presskey.tcl" run_scenario "$1" "$JIOCAS" "$JIOROM_MAP" "$2" "-cassetteplayer $cas $3" \
-        'VER\r\nFDTEST\r\nFCBTEST\r\n' "$TEST/tcl/tape.tcl" "" "" 1 "$first $(seq -s ' ' 30 10 190) 200 240"
+    TAPE_CAS=$cas TAPE_TIME=$tt SHIFT_BOOT=$shift EXTRA_SCRIPT="$TEST/tcl/presskey.tcl" run_scenario "$1" "$JIOCAS" "$JIOROM_MAP" "$2" "$3" \
+        'VER\r\nFDTEST\r\nFCBTEST\r\n' "$TEST/tcl/tape.tcl" "" "" 1 "$(seq -s ' ' 30 10 190) 200 240"
     local d="$OUT/$1"
     begin_checks "$1"
+    check "BASIC file run loaded by CLOAD\"run (SHIFT+F2, F5)" "$(has_text "$d/screen_ok.txt" 'Found:run' && echo ok)"
     if [ -n "${CAS_CORRUPT:-}" ]; then
         check "checksum error of the ROM shown, back to BASIC" "$(has_text "$d/screen_240.txt" 'ROM... Checksum error' && echo ok)"
         check "MSX-DOS 2 not started" "$( ! has_text "$d/screens.txt" 'COMMAND2.COM version' && echo ok)"
     elif [ -n "$shift" ]; then
-        check "loader started from the tape" "$(has_text "$d/screen_20.txt" 'Loading...' && echo ok)"
+        check "loader started from the tape (RUN: F5)" "$(has_text "$d/screen_30.txt" 'Loading...' && echo ok)"
         check "ROM and kernel read (OK), then: STOP on the tape player, press a key" "$(has_text "$d/screen_key1.txt" 'ROM... OK' && has_text "$d/screen_key1.txt" 'Kernel... OK' && has_text "$d/screen_key1.txt" 'Press STOP on the tape player,' && echo ok)"
         check "MSX-DOS 2 started (JIO ROM in RAM)" "$(has_text "$d/screens.txt" 'COMMAND2.COM version' && echo ok)"
         check "FCB test result" "$(has_text "$d/screen_240.txt" "$FCB_OK" && echo ok)"
         check "segment written to port FDH kept across the interrupts (FDTEST)" "$(has_text "$d/screens.txt" 'FDTEST: OK' && echo ok)"
         check "function keys of BASIC not shown" "$( ! has_text "$d/screen_240.txt" 'color  auto' && echo ok)"
     else
-        check "message: MSX-DOS already there" "$(has_text "$d/screen_40.txt" 'MSX-DOS is already there' && echo ok)"
+        check "message: MSX-DOS already there" "$(has_text "$d/screen_50.txt" 'MSX-DOS is already there' && echo ok)"
         check "nothing loaded from the server" "$( ! grep -q OPEN "$d/server.log" && echo ok)"
     fi
     end_checks "$1" "$4"
 }
 
-# JIO-CAS.CAS (loader only, BLOAD"CAS:",R): STOP on the tape player, then the ROM and its kernel read from the server
+# JIO-CAS.CAS (loader only, CLOAD"run and RUN): STOP on the tape player, then the ROM and its kernel read from the server
 # (COMMAND_BIN: BIN of the server, SERVER_BIN), MSX-DOS 2 started. The bridge intercepts the serial routines of the
 # loader (TOOL_MAP: its map). [no file]: no BIN on the server: "not found", back to BASIC (real server, REAL_SERVER:
 # no --bin, the BIN built in the server is served, MSX-DOS 2 starts).
 # IMAGE_MODE (environment): the server serves a disk image only, the BIN is served too, MSX-DOS 2 boots from the image.
+# TAPE_WAVE (environment): wave of JIO-CAS.CAS as the server plays it (server/CasPlayer.cpp), played without motor
+# control instead of the .CAS file (RUN pressed 5 s after Ok: the whole loader is in the BASIC file run)
 test_jiocas_srv() { # name machine "slots" description [no file]
     wanted "$1" || return
-    local bin=$JIOCAS_BIN nofile=${5:-}
+    local bin=$JIOCAS_BIN nofile=${5:-} tape=$JIOCAS_SRV
     [ -n "$nofile" ] && bin=""
     [ -n "${REAL_SERVER:-}" ] && nofile=""
-    TOOL_MAP=$JIOCAS_SRV_MAP SERVER_BIN=$bin TAPE_TIME=10 SHIFT_BOOT=1 EXTRA_SCRIPT="$TEST/tcl/presskey.tcl" \
-        run_scenario "$1" "$JIOCAS_SRV" "$JIOROM_MAP" "$2" "-cassetteplayer $JIOCAS_SRV $3" \
+    if [ -n "${TAPE_WAVE:-}" ]; then
+        [ -f "$TAPE_WAVE" ] || { echo "  SKIP  $1: TAPE_WAVE not found"; return; }
+        tape=""
+    fi
+    TAPE_CAS=$tape TOOL_MAP=$JIOCAS_SRV_MAP SERVER_BIN=$bin TAPE_TIME=10 SHIFT_BOOT=1 EXTRA_SCRIPT="$TEST/tcl/presskey.tcl" \
+        run_scenario "$1" "$JIOCAS_SRV" "$JIOROM_MAP" "$2" "$3" \
         'VER\r\nFDTEST\r\nFCBTEST\r\n' "$TEST/tcl/tape.tcl" "" "" 1 "$(seq -s ' ' 20 5 60) 80"
     local d="$OUT/$1"
     begin_checks "$1"
+    check "BASIC file run loaded by CLOAD\"run (SHIFT+F2, F5)" "$(has_text "$d/screen_ok.txt" 'Found:run' && echo ok)"
     check "loader loaded from the tape, then: STOP on the tape player, press a key" "$(has_text "$d/screen_key1.txt" 'Press STOP on the tape player,' && echo ok)"
     if [ -n "$nofile" ]; then
         check "file not found on the server, back to BASIC" "$(has_text "$d/screen_80.txt" 'JIO-CAS.BIN... not found' && echo ok)"
@@ -825,8 +835,8 @@ JIOROM_BOOT=1 TIME_SHIFT=15 test_basic  jiorom_basic_jio  "$JIOROM" "$JIOROM_MAP
 JIOROM_BOOT=1 TIME_SHIFT=15 test_basic  jiorom_basic_flop "$JIOROM" "$JIOROM_MAP" Philips_VG_8235  "" B "VG-8235, JIO-ROM.COM, Disk BASIC on the floppy" 360
 JIOROM_BOOT=1 TIME_SHIFT=15 test_format jiorom_format     "$JIOROM" "$JIOROM_MAP" Philips_NMS_8255 "" 720 "NMS 8255, JIO-ROM.COM, FORMAT B: (720 KB floppy, double sided), then COPY to B:" 713K 2
 JIOROM_BOOT=1 TIME_SHIFT=15 test_sri    jiorom_sri        "$JIOROM" "$JIOROM_MAP" Philips_VG_8235  "-extb ram1mb" "VG-8235 + 1 MB mapper, JIO-ROM.COM, SofaRunIt launches a MSX-DOS 1 disk image from the JIO drive"
-test_jiocas    jiocas_vg8235  Philips_VG_8235  ""                      "VG-8235 booted with SHIFT (disk ROM disabled), JIO-ROM.CAS: BLOAD\"CAS:\",R"
-test_jiocas    jiocas_msx1    Philips_VG_8020  "-ext ram1mb"           "VG-8020 (MSX1) + 1 MB mapper, JIO-ROM.CAS: BLOAD\"CAS:\",R"
+test_jiocas    jiocas_vg8235  Philips_VG_8235  ""                      "VG-8235 booted with SHIFT (disk ROM disabled), JIO-ROM.CAS: SHIFT+F2, F5, F5"
+test_jiocas    jiocas_msx1    Philips_VG_8020  "-ext ram1mb"           "VG-8020 (MSX1) + 1 MB mapper, JIO-ROM.CAS: SHIFT+F2, F5, F5"
 CAS_CORRUPT=1 test_jiocas jiocas_checksum Philips_VG_8235 "" "VG-8235 booted with SHIFT, JIO-ROM.CAS with a byte of the ROM changed: checksum error"
 test_cas2tape  cas2tape_rom   "$R" "$RM" Philips_VG_8235 "-carta $R" "VG-8235, JIO ROM, CAS2TAPE (SofaRun) records JIO-ROM.CAS"
 CAS2TAPE_FILE=$JIOCAS_SRV CAS2TAPE_END=40 test_cas2tape cas2tape_small "$R" "$RM" Philips_VG_8235 "-carta $R" "VG-8235, JIO ROM, CAS2TAPE records JIO-CAS.CAS (2 KB): ends at once (FCB block read at the end of the file)"
@@ -834,6 +844,8 @@ JIOROM_BOOT=1 TIME_SHIFT=15 test_cas2tape cas2tape_jiorom "$JIOROM" "$JIOROM_MAP
 test_jiocas_srv jiocas_srv     Philips_VG_8235  ""                     "VG-8235 booted with SHIFT, JIO-CAS.CAS: ROM read from the server (COMMAND_BIN)"
 test_jiocas_srv jiocas_srv_msx1 Philips_VG_8020 "-ext ram1mb"          "VG-8020 (MSX1) + 1 MB mapper, JIO-CAS.CAS: ROM read from the server"
 test_jiocas_srv jiocas_srv_nofile Philips_VG_8235 ""                   "VG-8235 booted with SHIFT, JIO-CAS.CAS without BIN on the server: not found" nofile
+TAPE_RUN_DELAY=5 TAPE_WAVE=${JIOCAS_WAVE:-none} test_jiocas_srv jiocas_srv_wave Philips_VG_8235 "" "VG-8235 booted with SHIFT, wave of JIO-CAS.CAS (JIOCAS_WAVE): SHIFT+F2, F5, F5 5 s after Ok"
+TAPE_RUN_DELAY=5 TAPE_WAVE=${JIOCAS_WAVE:-none} test_jiocas_srv jiocas_srv_wave_msx1 Philips_VG_8020 "-ext ram1mb" "VG-8020 (MSX1) + 1 MB mapper, wave of JIO-CAS.CAS (JIOCAS_WAVE): SHIFT+F2, F5, F5 5 s after Ok"
 IMAGE_MODE=1 test_jiocas_srv jiocas_srv_image Philips_VG_8235 ""        "VG-8235 booted with SHIFT, JIO-CAS.CAS, server serving a disk image only: BIN served, boot from the image"
 test_jiocas    jiocas_dos     Philips_VG_8235  ""                      "VG-8235 with MSX-DOS 1, JIO-ROM.CAS: message, nothing loaded" noshift
 JIOROM_BOOT=1 TIME_SHIFT=15 RESET_TIME=40 test_ramdisk jiorom_ramdisk   "$JIOROM" "$JIOROM_MAP" Philips_VG_8235  "" "VG-8235, JIO-ROM.COM, RAMDISK (H: on the server), MSX reset" 360
