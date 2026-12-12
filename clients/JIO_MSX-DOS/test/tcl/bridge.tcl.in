@@ -82,15 +82,17 @@ debug set_bp @J_TXSEG@ {[sig @J_TXSEG@ {0xD9 0xC5 0xD5 0xD9}]} { rfs_tx }
 debug set_bp @J_RX1@ {[sig @J_RX1@ {0xD5 0x11 0x00 0x00 0x2B}]} { rfs_rx }
 debug set_bp @vJIOTransmit@ {[sig @vJIOTransmit@ {0xD9 0xC5 0xD5 0xD9}]} { drv_tx }
 debug set_bp @bJIOReceive@ {[sig @bJIOReceive@ {0x62 0x6B 0x50 0x59}]} { drv_rx }
-# Serial routines of a tool (TOOL_TX, TOOL_RX environment: addresses from its map file):
+# Serial routines of a tool (TOOL_TX, TOOL_RX environment: addresses from its map files, several separated by spaces):
 # vJIOTransmit HL = data, DE = size, bJIOReceive HL = buffer, DE = size
 proc tool_tx {} {
     reg bc [reg de]
     rfs_tx
 }
 if {[info exists ::env(TOOL_TX)] && $::env(TOOL_TX) ne ""} {
-    debug set_bp $::env(TOOL_TX) "\[sig $::env(TOOL_TX) {0x42 0x4B 0xD9 0xC5}\]" { tool_tx }
-    debug set_bp $::env(TOOL_RX) "\[sig $::env(TOOL_RX) {0xD5 0x11 0x00 0x00 0x2B}\]" { rfs_rx }
+    foreach tx $::env(TOOL_TX) rx $::env(TOOL_RX) {
+        debug set_bp $tx "\[sig $tx {0x42 0x4B 0xD9 0xC5}\]" { tool_tx }
+        debug set_bp $rx "\[sig $rx {0xD5 0x11 0x00 0x00 0x2B}\]" { rfs_rx }
+    }
 }
 
 # Resident stub of JIO.COM (clients/JIO_NFS), copied to HIMSAV (F349H) when installed: the serial routines

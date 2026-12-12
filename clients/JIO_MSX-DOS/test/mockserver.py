@@ -18,6 +18,8 @@ ROM at its startup, answers 0 (boot from the disk image) if "image" and a disk i
 JIO.COM) always answers the drives served.
 
 MOCK_BIN (environment): BIN served to the tape loader JIO-CAS.CAS (COMMAND_BIN), none if not set.
+MOCK_LOADER (environment): JIO-CAS.BIN whose end (after 32 KB and 4 bytes) is the loader of JIO-CAS.CAS, sent to the code
+on the tape (COMMAND_LOADER), none if not set.
 
 MOCK_DRIVE (environment): drive letter of the served directory (default A).
 
@@ -41,6 +43,7 @@ if IMAGE and not os.environ.get('MOCK_BOTH'):
     ROOTS.clear()
 BOOT_IMAGE = bool(IMAGE) and os.environ.get('MOCK_BOOT', 'dirs') == 'image'
 BIN = os.environ.get('MOCK_BIN')
+LOADER = os.environ.get('MOCK_LOADER')
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 9876
 LOG = open(sys.argv[3] if len(sys.argv) > 3 else '/dev/stdout', 'w', buffering=1)
 RAM = 7                           # RAM disk drive (H:)
@@ -67,6 +70,7 @@ CMD_READ, CMD_WRITE, CMD_INFO, CMD_CHANGED = 16, 17, 18, 19
 CMD_DATE_TIME = 23
 CMD_LOG = 24
 CMD_BIN = 25
+CMD_LOADER = 26
 REPORTS = {1: 'write protected', 3: 'drive not ready', 5: 'CRC error', 11: 'write fault'}
 
 
@@ -795,6 +799,10 @@ def main():
                             else:
                                 LOG.write('BIN not found\n')
                                 out = [struct.pack('<BH', E_NOFIL, 0)]
+                        elif cmd == CMD_LOADER:
+                            data = open(LOADER, 'rb').read()[32768 + 4:] if LOADER and os.path.isfile(LOADER) else b''
+                            LOG.write('LOADER %d\n' % len(data))
+                            out = [struct.pack('<BH', E_OK if data else E_NOFIL, len(data))] + ([data] if data else [])
                         elif cmd == CMD_LOG:
                             LOG.write('MSX: %s\n' % r.string())
                             out = []

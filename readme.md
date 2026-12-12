@@ -279,17 +279,18 @@ key: MSX-DOS 2 starts (see below: the tape player disturbs JIO as long as its PL
 memory mapper of at least 128 KB in the RAM slot of pages 2 and 3. If MSX-DOS is already there, it tells you to use
 JIO-ROM.COM.
 
-**JIO-CAS.CAS** is much faster: only a small loader is on the tape (about 1.5 KB, compressed: a few seconds), the ROM
-is read from the server, whatever it serves (disk image and/or directories): SHIFT+F2, F5, then F5 after *Ok*, press
-STOP on the tape player and a key: the ROM comes in a few seconds and MSX-DOS 2 starts. The server sends the
+**JIO-CAS.CAS** is much faster: only a small code is on the tape (about 800 bytes), the loader and the ROM are read
+from the server, whatever it serves (disk image and/or directories): SHIFT+F2, F5, then F5 after *Ok*, press STOP on
+the tape player and a key: the loader and the ROM come in a few seconds and MSX-DOS 2 starts. It needs a server of the
+same version (older servers do not send the loader: *No answer from the JIO server*). The server sends the
 JIO-CAS.BIN built in it, or the BIN chosen with its **Tape BIN** button (e.g. another version of the ROM,
 **JIO-CAS.BIN** of `0_Builds`). No tape needed: the graphical server plays JIO-CAS.CAS (built in) on the default audio
-output with **Play JIO-CAS.CAS on the audio output** (**Tape BIN** page, about 19 s at 1200 bauds, 10 s at 2400
-bauds): connect the audio output to the tape input of the MSX, press SHIFT+F2 then F5, click the button, press F5 when
-the MSX shows *Ok* (no hurry: the whole loader is already loaded), and press a key on the MSX when the loader asks to
+output with **Play JIO-CAS.CAS on the audio output** (**Tape BIN** page, about 12 s at 1200 bauds, 7 s at 2400
+bauds, 5 s at 3675 bauds): connect the audio output to the tape input of the MSX, press SHIFT+F2 then F5, click the button, press F5 when
+the MSX shows *Ok* (no hurry: the whole code of the tape is already loaded), and press a key on the MSX when the loader asks to
 stop the tape player.
 
-Both tapes start with this BASIC file `run`: the loader is after the end of its program (`10 DEFUSR=...:IF USR(0) THEN
+Both tapes start with this BASIC file `run`: the code is after the end of its program (`10 DEFUSR=...:IF USR(0) THEN
 END`), one file for CLOAD. CLOAD has no `,R`, hence `RUN`. `BLOAD"CAS:",R` no longer loads them.
 
 ### If the link is lost

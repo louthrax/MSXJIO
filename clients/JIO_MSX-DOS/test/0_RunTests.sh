@@ -61,7 +61,8 @@ make_bridge() { # map output
 }
 
 # Address of a routine of JIOTIME.COM (map file)
-tool_addr() { grep -E "^$1 " "$TOOL_MAP" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/'; }
+# TOOL_MAP: one or more map files (separated by spaces): the addresses of all (separated by spaces)
+tool_addr() { local m; for m in $TOOL_MAP; do grep -E "^$1 " "$m" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/'; done | tr '\n' ' ' | sed 's/ $//'; }
 # Offset of a routine in the resident stub or driver of JIO.COM (map or symbol file)
 nfs_offset() { grep -E "^$1 " "$NFS_MAP" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/'; }
 
@@ -106,7 +107,8 @@ prepare_files() {
     JIOCAS="$OUT/jiorom/clients/JIO_CAS/0_Builds/JIO-ROM.CAS"
     JIOCAS_SRV="$OUT/jiorom/clients/JIO_CAS/0_Builds/JIO-CAS.CAS"
     JIOCAS_BIN="$OUT/jiorom/clients/JIO_CAS/0_Builds/JIO-CAS.BIN"
-    JIOCAS_SRV_MAP="$OUT/jiorom/clients/JIO_CAS/0_Temp/server/JIOCAS.map"
+    # JIO-CAS.CAS: the code on the tape (jioboot.asm) and the loader it reads from the server (jiocas.asm)
+    JIOCAS_SRV_MAP="$OUT/jiorom/clients/JIO_CAS/0_Temp/server/JIOBOOT.map $OUT/jiorom/clients/JIO_CAS/0_Temp/server/JIOCAS.map"
     JIOROM_MAP="$OUT/jiorom/clients/JIO_MSX-DOS/0_Temp/dos2_ram/jio_dos2_ram.map"
     cp "$MSXDOS2_FILES/MSXDOS2.SYS" "$MSXDOS2_FILES/COMMAND2.COM" "$OUT/base/"
     printf 'Hello from the JIO server!\r\nSecond line.\r\n' > "$OUT/base/hello.txt"
@@ -176,7 +178,7 @@ run_scenario() {
         "$REAL_SERVER" "${serve[@]}" --port "$(cat pty.path)" -q -l server.log &
         mp="$mp $!"
     else
-        MOCK_IMAGE=$image MOCK_BOTH=${SERVE_BOTH:-} MOCK_BOOT=${SERVER_BOOT:-dirs} MOCK_BIN=${SERVER_BIN:-} \
+        MOCK_IMAGE=$image MOCK_BOTH=${SERVE_BOTH:-} MOCK_BOOT=${SERVER_BOOT:-dirs} MOCK_BIN=${SERVER_BIN:-} MOCK_LOADER=${SERVER_LOADER:-} \
             MOCK_READONLY=${READ_ONLY:-} MOCK_DRIVE=${JIO_DRIVE:-A} python3 "$TEST/mockserver.py" "$dir/drive" "$MOCK_PORT" server.log &
         mp=$!
     fi
@@ -671,13 +673,14 @@ PYEOF
     end_checks "$1" "$4"
 }
 
-# JIO-CAS.CAS (loader only, CLOAD"run and RUN): STOP on the tape player, then the ROM and its kernel read from the server
+# JIO-CAS.CAS (CLOAD"run and RUN): STOP on the tape player, the loader read from the server (COMMAND_LOADER: end of
+# JIO-CAS.BIN, SERVER_LOADER), then the ROM and its kernel read from the server
 # (COMMAND_BIN: BIN of the server, SERVER_BIN), MSX-DOS 2 started. The bridge intercepts the serial routines of the
 # loader (TOOL_MAP: its map). [no file]: no BIN on the server: "not found", back to BASIC (real server, REAL_SERVER:
 # no --bin, the BIN built in the server is served, MSX-DOS 2 starts).
 # IMAGE_MODE (environment): the server serves a disk image only, the BIN is served too, MSX-DOS 2 boots from the image.
 # TAPE_WAVE (environment): wave of JIO-CAS.CAS as the server plays it (server/CasPlayer.cpp), played without motor
-# control instead of the .CAS file (RUN pressed 5 s after Ok: the whole loader is in the BASIC file run)
+# control instead of the .CAS file (RUN pressed 5 s after Ok: the whole code of the tape is in the BASIC file run)
 test_jiocas_srv() { # name machine "slots" description [no file]
     wanted "$1" || return
     local bin=$JIOCAS_BIN nofile=${5:-} tape=$JIOCAS_SRV
@@ -687,13 +690,14 @@ test_jiocas_srv() { # name machine "slots" description [no file]
         [ -f "$TAPE_WAVE" ] || { echo "  SKIP  $1: TAPE_WAVE not found"; return; }
         tape=""
     fi
-    TAPE_CAS=$tape TOOL_MAP=$JIOCAS_SRV_MAP SERVER_BIN=$bin TAPE_TIME=10 SHIFT_BOOT=1 EXTRA_SCRIPT="$TEST/tcl/presskey.tcl" \
+    TAPE_CAS=$tape TOOL_MAP=$JIOCAS_SRV_MAP SERVER_BIN=$bin SERVER_LOADER=$JIOCAS_BIN TAPE_TIME=10 SHIFT_BOOT=1 EXTRA_SCRIPT="$TEST/tcl/presskey.tcl" \
         run_scenario "$1" "$JIOCAS_SRV" "$JIOROM_MAP" "$2" "$3" \
         'VER\r\nFDTEST\r\nFCBTEST\r\n' "$TEST/tcl/tape.tcl" "" "" 1 "$(seq -s ' ' 20 5 60) 80"
     local d="$OUT/$1"
     begin_checks "$1"
     check "BASIC file run loaded by CLOAD\"run (SHIFT+F2, F5)" "$(has_text "$d/screen_ok.txt" 'Found:run' && echo ok)"
-    check "loader loaded from the tape, then: STOP on the tape player, press a key" "$(has_text "$d/screen_key1.txt" 'Press STOP on the tape player,' && echo ok)"
+    check "code on the tape started, then: STOP on the tape player, press a key" "$(has_text "$d/screen_key1.txt" 'Press STOP on the tape player,' && echo ok)"
+    mock_check "loader read from the server (COMMAND_LOADER; started: it reads the BIN)" "$(grep -q '^LOADER [1-9]' "$d/server.log" && echo ok)"
     if [ -n "$nofile" ]; then
         check "file not found on the server, back to BASIC" "$(has_text "$d/screen_80.txt" 'JIO-CAS.BIN... not found' && echo ok)"
         check "MSX-DOS 2 not started" "$( ! has_text "$d/screens.txt" 'COMMAND2.COM version' && echo ok)"

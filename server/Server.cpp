@@ -9,6 +9,10 @@
 
 #include "../common/drv_jio.inc"
 
+// JIO-CAS.BIN built in (clients/JIO_CAS/0_Build.sh): ROM and kernel (32 KB), their 16-bit sums (2 words), then the
+// loader of JIO-CAS.CAS and its 16-bit sum (COMMAND_LOADER)
+#define LOADER_OFFSET   (32768 + 4)
+
 static_assert(sizeof(tdReadWriteHeader) == 7, "tdReadWriteHeader must be 7 bytes");
 std::coroutine_handle<> ByteReader::	m_soHandle = nullptr;
 
@@ -773,6 +777,35 @@ Task Server::oParser()
             uiTransmit(&s, sizeof(s), 0, 0, false, TRANSMIT_DELAY_NORMAL);
             if(s.uiSize)
                 uiTransmit(acBinData.constData(), acBinData.size(), 0, 0, false, TRANSMIT_DELAY_ACKNOWLEDGE);
+        }
+        break;
+
+        case COMMAND_LOADER:
+        {
+            /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+            QFile       oFile(":/bin/JIO-CAS.BIN");
+            QByteArray  acLoader;
+            /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+
+            // loader of JIO-CAS.CAS, asked by the code on the tape (clients/JIO_CAS/jioboot.asm): the end of the BIN
+            // built in (after the ROM, the kernel and their sums), its 16-bit sum at the end, whatever BIN is chosen.
+            // Answer packet (error, size), then the data packet
+            if(oFile.open(QIODevice::ReadOnly)) acLoader = oFile.readAll().mid(LOADER_OFFSET);
+
+            PACK_PUSH
+            struct
+            {
+                quint8  ucError;
+                quint16 uiSize;
+            } s;
+            PACK_POP
+
+            s.ucError = acLoader.isEmpty() ? DOS_ERR_NOFIL : DOS_ERR_OK;
+            s.uiSize = acLoader.size();
+            vLog(eLogInfo, "Tape loader: %d bytes\n", s.uiSize);
+            uiTransmit(&s, sizeof(s), 0, 0, false, TRANSMIT_DELAY_NORMAL);
+            if(s.uiSize)
+                uiTransmit(acLoader.constData(), acLoader.size(), 0, 0, false, TRANSMIT_DELAY_ACKNOWLEDGE);
         }
         break;
 

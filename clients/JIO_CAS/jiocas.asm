@@ -7,9 +7,10 @@
 ; JIO-ROM.CAS (0_Build.sh): this loader (BASIC file run, cload.asm, at TAPE_ADR), then two data blocks read by the loader
 ; with the tape routines of the BIOS: the ROM and its kernel (16 KB each, compressed with BitBuster as in SofaCas),
 ; put in their segments (see common/ramrom_boot.asm).
-; JIO-CAS.CAS (assembled with SERVER): this loader only (BASIC file run), the ROM and its kernel are read from the
-; JIO server (COMMAND_BIN: BIN chosen on the server, JIO-CAS.BIN built in by default), much faster. Served whatever
-; the server serves (disk image and/or directories).
+; JIO-CAS.CAS (assembled with SERVER): this loader is read from the server by jioboot.asm (the only code on the tape,
+; COMMAND_LOADER), and started with A = the serial line; the ROM and its kernel are read from the JIO server
+; (COMMAND_BIN: BIN chosen on the server, JIO-CAS.BIN built in by default), much faster. Served whatever the server
+; serves (disk image and/or directories).
 ; Needs a memory mapper of 128 KB (7 segments at least) in the RAM slot of pages 2 and 3.
 ; ------------------------------------------------------------------------------
 
@@ -30,6 +31,9 @@ PACK_END	equ	0C040h		; end of the compressed data read in a segment (in page 3: 
 
 		org	TAPE_ADR
 
+	IFDEF SERVER
+		ld	(_JioPort),a		; serial line found by jioboot.asm
+	ENDIF
 		ld	de,MSG_TITLE
 		call	PrintString
 
@@ -73,9 +77,7 @@ PACK_END	equ	0C040h		; end of the compressed data read in a segment (in page 3: 
 		jp	c,PrintString
 
 	IFDEF SERVER
-		; ROM and kernel read from the JIO server: tape player stopped first (cassette input read with the joystick
-		; port by JIO)
-		call	AskStop
+		; ROM and kernel read from the JIO server (tape player already stopped: jioboot.asm)
 		jp	ServerLoad
 	ELSE
 		ld	de,MSG_LOAD
@@ -126,50 +128,24 @@ PrintChar:	jp	CHPUT
 	IFDEF SERVER
 ; ------------------------------------------------------------------------------
 ; ROM and kernel read from the JIO server (BIN: ROM, kernel, 16-bit sums of both, COMMAND_BIN), then boot.
-; Serial lines tried as JIOTIME.COM: JIO cartridge (if its I/O register is found), joystick port 2, joystick port 1.
+; Serial line: the one found by jioboot.asm (_JioPort).
 ; ------------------------------------------------------------------------------
 ServerLoad:	ld	de,MSG_READ
 		call	PrintString
-		ld	hl,Lines
-		push	hl
-		call	DetectPort
-		pop	hl
-		cp	0FFh
-		jr	z,LinesJoy
-		ld	(hl),a
-		inc	hl
-LinesJoy:	ld	(hl),0FFh
-		inc	hl
-		ld	(hl),0FEh
-		inc	hl
-		ld	de,Lines
-		or	a
-		sbc	hl,de
-		ld	b,l			; number of lines
 		ld	hl,8000h		; first request: the sums (end of the BIN), answer: error, size
 		ld	(REQ_BIN+5),hl
 		ld	hl,4
 		ld	(REQ_BIN+7),hl
-		ld	hl,Lines
 		di
-LineLoop:	ld	a,(hl)
-		ld	(_JioPort),a
-		push	bc
-		push	hl
 		ld	hl,REQ_BIN
 		ld	de,REQ_BIN_END-REQ_BIN
 		ld	bc,3
-		ld	a,1			; one try on each line
+		ld	a,TRIES
 		call	Request
-		pop	hl
-		pop	bc
-		jr	nc,LineFound
-		inc	hl
-		djnz	LineLoop
 		ld	de,MSG_NOANSWER
-		jp	ServerError
+		jp	c,ServerError
 
-LineFound:	ld	a,(Answer)
+		ld	a,(Answer)
 		or	a
 		ld	de,MSG_NOFILE
 		jp	nz,ServerError		; no BIN on the server
@@ -300,37 +276,6 @@ SegSumNext:	inc	hl
 		or	a
 		ret
 
-; I/O port of the JIO cartridge: probe of the ports of the IOSEL switches (00H, 20H, 30H)
-; (detection routine of herraa1, as the JIO ROM and JIOTIME.COM). Output: A = port, 0FFh = not found
-DetectPort:	ld	hl,CART_PORTS
-DP_Probe:	ld	a,(hl)
-		cp	0FFh
-		ret	z
-		ld	c,a
-		ld	a,2Fh
-		out	(c),a
-		in	a,(c)
-		and	0FCh
-		cp	0CCh
-		jr	nz,DP_Next
-		ld	a,0DBh
-		out	(c),a
-		in	a,(c)
-		and	0FCh
-		cp	88h
-		jr	nz,DP_Next
-		ld	a,0F7h
-		out	(c),a
-		in	a,(c)
-		and	0FCh
-		cp	44h
-		ld	a,c
-		ret	z
-DP_Next:	inc	hl
-		jr	DP_Probe
-
-CART_PORTS:	defb	00h,20h,30h,0FFh
-
 ; Request (no CRC): part of the BIN
 REQ_BIN:	defb	"JIO",0,COMMAND_BIN
 		defw	0				; offset
@@ -338,7 +283,6 @@ REQ_BIN:	defb	"JIO",0,COMMAND_BIN
 REQ_BIN_END:
 
 _JioPort:	defb	0FFh		; serial line (transmit.asm, receive.asm)
-Lines:		defs	3,0
 ReadSeg:	defb	0
 Answer:		defs	3,0
 FileSums:	defs	4,0

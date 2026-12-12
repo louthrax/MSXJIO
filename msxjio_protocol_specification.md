@@ -13,7 +13,7 @@ No rights can be derived from this publication.
 - Commands can include an optional CRC.
 - Responses depend on the command and are typically data blocks or acknowledgments.
 - Data is transferred over a serial interface.
-- The server serves a disk image (commands `0x10` to `0x13`), host directories as drives A: to H: (command `0x16`) and the BIN of the tape loader JIO-CAS.CAS (command `0x19`), all together. COMMAND DRIVE INFO reports the partitions of the disk image (0 without image), the BDOS functions use the directories.
+- The server serves a disk image (commands `0x10` to `0x13`), host directories as drives A: to H: (command `0x16`) and the BIN of the tape loader JIO-CAS.CAS (commands `0x19` and `0x1A`), all together. COMMAND DRIVE INFO reports the partitions of the disk image (0 without image), the BDOS functions use the directories.
 - Preferred boot of the server: the JIO MSX-DOS 2 ROM chooses at its startup with _LOGIN (BDOS function `0x18`): drives served (not `0x00`) = boot from the directories, `0x00` = boot from the disk image. _LOGIN answers `0x00` when no directory is served, or when the disk image is preferred and a disk image is served. The JIO MSX-DOS 1 ROMs only use the disk image. JIO.COM asks the drives served with LOGIN (`0x1E`), whatever the preferred boot.
 
 ## Packet structure
@@ -240,6 +240,20 @@ Notes:
 |:----------|:------------|:-----------------------------|
 | 1         | 3 bytes     | Error (byte, `0x00` = no error, `0xD7` = no BIN), size sent (word: less than asked at the end of the BIN) |
 | 2         | size sent   | Data (only if the size sent is not 0) |
+  
+  
+#### 0x1A — COMMAND LOADER
+
+**Description:** The loader of JIO-CAS.CAS (`clients/JIO_CAS/jiocas.asm`), asked by the code on the tape
+(`jioboot.asm`): the end of the JIO-CAS.BIN built in the server (after the ROM, the kernel and their sums), followed by
+its 16-bit sum (word), whatever BIN is chosen. Loaded at D000H and started by the code on the tape. No CRC.  
+**Payload:** none
+
+**Response:** two packets
+| Packet    | Size        | Description                  |
+|:----------|:------------|:-----------------------------|
+| 1         | 3 bytes     | Error (byte, `0x00` = no error, `0xD7` = no loader), size (word: loader and its sum) |
+| 2         | size        | Loader, then its 16-bit sum (only if the size is not 0) |
   
   
 #### 0xNN — COMMAND DRIVE REPORT [NN]
