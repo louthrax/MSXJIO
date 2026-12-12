@@ -18,6 +18,9 @@ QMap<QString, QString> oGetDosNames(const QString& _szDirectory);
 QString            szGetDosName(const QString& _szPath);
 QString            szFindHostEntry(const QString& _szDirectory, const QString& _szName);
 
+// _FFIRST reads the directory, its _FNEXT use this listing until vForgetFindEntries (directory changed) or a few seconds
+// without _FNEXT (see Find.cpp)
+void               vForgetFindEntries();
 QFile*             poGetFirstEntry(const QFile* _poDirectoryFile, const QString& _szMask, const QString& _szRootPath);
 QFile* poGetNextEntry(const QFile* _poCurrentEntry,
                       const QString& _szMask,

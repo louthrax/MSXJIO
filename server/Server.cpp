@@ -5,6 +5,7 @@
 #include "InterfaceSerialPort.h"
 #include "InterfaceBluetoothSocket.h"
 #include "Pack.h"
+#include "Find.h"
 
 #include "../common/drv_jio.inc"
 
@@ -365,6 +366,38 @@ static bool bIsGetSetFunction(unsigned char _ucFunction)
     }
 }
 
+/*
+ =======================================================================================================================
+    BDOS functions that never change the entries of a directory: the listing of the last search is kept (see Find.cpp).
+    Any other function forgets it.
+ =======================================================================================================================
+ */
+static bool bKeepsFindEntries(unsigned char _ucFunction)
+{
+    switch(_ucFunction)
+    {
+    case DOS_SELECT_DISK:
+    case DOS_GET_LOGIN_VECTOR:
+    case DOS_GET_CURRENT_DRIVE:
+    case DOS_GET_ALLOCATION_INFORMATION:
+    case DOS_GET_DISK_PARAMETERS:
+    case DOS_SEARCH_FOR_FIRST_ENTRY_FCB:
+    case DOS_SEARCH_FOR_NEXT_ENTRY_FCB:
+    case DOS_FIND_FIRST_ENTRY:
+    case DOS_FIND_NEXT_ENTRY:
+    case DOS_OPEN_FILE_HANDLE:
+    case DOS_CLOSE_FILE_HANDLE:
+    case DOS_READ_FROM_FILE_HANDLE:
+    case DOS_MOVE_FILE_HANDLE_POINTER:
+    case DOS_GET_CURRENT_DIRECTORY:
+    case DOS_CHANGE_CURRENT_DIRECTORY:
+    case DOS_GET_WHOLE_PATH_STRING:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void Server::vLogBDOSFunction(unsigned char _ucFunction, bool _bModify)
 {
     m_bLogModify = _bModify;
@@ -471,6 +504,8 @@ Task Server::oParser()
             vReceive(&ucFunction, sizeof(ucFunction), 0, uiCRC);
             if (!bIsGetSetFunction(ucFunction))
                 vLogBDOSFunction(ucFunction, bIsModifyFunction(ucFunction));
+            if (!bKeepsFindEntries(ucFunction))
+                vForgetFindEntries();
 
             switch(ucFunction)
             {
