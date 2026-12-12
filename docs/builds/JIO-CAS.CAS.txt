@@ -12,4 +12,5 @@ on the audio output", Tape BIN page, about 18 s at 1200 bauds, 10 s at 2400 baud
 the MSX, type BLOAD"CAS:",R and click the button.
 
 The server sends the JIO-CAS.BIN built in it, or the BIN chosen with its Tape BIN button (--bin of JIOServerCLI).
-Same requirement as JIO-ROM.CAS: a memory mapper of at least 128 KB.
+Same requirement as JIO-ROM.CAS: a memory mapper of at least 128 KB. Same limits as JIO-ROM.COM: a program that calls
+the disk ROM itself through the BIOS (CALSLT to DSKIO, slot read in DRVTBL) crashes or hangs (e.g. Maniac Mansion MSX).

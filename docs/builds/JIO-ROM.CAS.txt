@@ -11,3 +11,7 @@ The whole JIO MSX-DOS 2 ROM is on the tape (about 27 KB, compressed: two or thre
 
 Needs a memory mapper of at least 128 KB in the RAM slot of pages 2 and 3. If MSX-DOS is already there, it tells you to
 use JIO-ROM.COM. See also JIO-CAS.CAS, much faster.
+
+Same limits as JIO-ROM.COM: the ROM loaded in RAM has no slot of its own, a program that calls the disk ROM itself
+through the BIOS (CALSLT to DSKIO at 4010H, with the slot read in the DRVTBL table) crashes or hangs (e.g. Maniac
+Mansion MSX), and the ROM takes one segment more than MSX-DOS 2 in ROM.

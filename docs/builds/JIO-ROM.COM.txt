@@ -11,3 +11,7 @@ then MSX-DOS 2 starts as if the ROM was in a slot.
   uses its top 16 KB segment.
 - No MSX-DOS 1 kernel entries in the ROM loaded in RAM: a disk image that boots MSX-DOS 1 (MSXDOS.SYS) does not boot.
 - Only the disk ROMs of the MSX are initialized again: other extensions do not set their hooks again.
+- The ROM loaded in RAM has no slot of its own: a program that calls the disk ROM itself through the BIOS (CALSLT to
+  DSKIO at 4010H, with the slot read in the DRVTBL table) crashes or hangs, e.g. Maniac Mansion MSX (MMANSION.COM).
+  Such programs need the JIO ROM in a cartridge, or JIO.COM on an MSX-DOS 2 in ROM. Programs using MSX-DOS work.
+- The ROM takes one segment more than MSX-DOS 2 in ROM: a program needing nearly all the mapper can find it too small.

@@ -262,6 +262,13 @@ MSX-DOS 2 starts as if the ROM was in a slot.
   interface) does not set them again.
 - The ROM loaded in RAM has no MSX-DOS 1 kernel entries: a disk image that boots MSX-DOS 1 (`MSXDOS.SYS`) does not
   boot with it (SofaRunIt can launch it from MSX-DOS 2).
+- The ROM loaded in RAM has no slot of its own: the disk interface table of the BIOS (`DRVTBL`) gives the RAM slot for
+  it. A program that calls the disk ROM itself through the BIOS (`CALSLT` to `DSKIO` at 4010H, for instance, with the
+  slot read in `DRVTBL`) runs whatever is in the memory mapper at that time instead, and crashes or hangs. Example:
+  Maniac Mansion MSX (`MMANSION.COM`) reads the boot sector of each disk interface this way. Such programs need the
+  JIO ROM in a cartridge, or JIO.COM on an MSX-DOS 2 in ROM. Programs that use MSX-DOS (BDOS) work.
+- The ROM takes one 16 KB segment more than MSX-DOS 2 in ROM: a program that needs nearly all the memory mapper
+  can find it too small (Maniac Mansion MSX needs more than 512 KB with JIO-ROM).
 
 **JIO-ROM.CAS**, the tape version, does the same on an MSX without disk drive (or with its disk ROM disabled by holding
 SHIFT at boot): write it to a tape (or play it with a cassette interface), then in MSX BASIC type `BLOAD"CAS:",R`.
