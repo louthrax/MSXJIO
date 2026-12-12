@@ -358,9 +358,10 @@ J_TX17:		OUT	(C),E			; -1
 
 ; ---------------------------------------------------------
 ; Subroutine receive one answer packet, wait until received
-; No answer after 6 time-outs of J_RX1 (about 5 s at 3.58 MHz): server stopped or disconnected, or bytes of the
-; request lost on the link (the server abandons an incomplete request when the next one arrives). "Not ready" disk
-; error (abort: the function returns the error, retry: wait again), the request is not sent again.
+; No answer after 22 time-outs of J_RX1 (about 20 s at 3.58 MHz: slow servers, e.g. Android with big directories):
+; server stopped or disconnected, or bytes of the request lost on the link (the server abandons an incomplete request
+; when the next one arrives). "Not ready" disk error (abort: the function returns the error, retry: wait again), the
+; request is not sent again.
 ; Input:  HL = pointer to buffer
 ;         BC = size
 ; May corrupt: AF,BC,DE,HL
@@ -369,7 +370,7 @@ RFS_RX:		LD	A,B
 		OR	C
 		RET	Z
 		PUSH	IX
-J_RX2:		LD	A,6
+J_RX2:		LD	A,22
 		LD	(RFS_TRIES),A
 J_RX0:		PUSH	HL
 		PUSH	BC

@@ -280,9 +280,10 @@ output** (**Tape BIN** page, about 18 s at 1200 bauds, 10 s at 2400 bauds): conn
 
 ### If the link is lost
 
-If the server doesn't answer within about 5 seconds (server stopped, cable unplugged, Bluetooth out of range), the
-MSX doesn't hang: the ROM shows a *Not ready* error (*Abort* gives an error to the program, *Retry* waits again), and
-JIO.COM returns a *Not ready* error to the program.
+If the server doesn't answer (server stopped, cable unplugged, Bluetooth out of range), the MSX doesn't hang: after
+about 20 seconds (time for slow servers, e.g. Android with big directories), the ROM shows a *Not ready* error
+(*Abort* gives an error to the program, *Retry* waits again); after about 5 seconds, JIO.COM returns a *Not ready*
+error to the program.
 
 On Bluetooth, the MSX automatically sends large writes in blocks, as some Bluetooth modules lose data on long
 transfers.
