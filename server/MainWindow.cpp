@@ -1072,7 +1072,7 @@ void MainWindow::vSetPage(tdPage _ePage)
     QList<QWidget*> oBinWidgets =
     {
         m_poUI->iconBin, m_poUI->binPathLineEdit, m_poUI->binSelectPushButton, m_poUI->binEjectPushButton,
-        m_poUI->casPlayPushButton, m_poUI->casBaudsComboBox
+        m_poUI->casPlayPushButton, m_poUI->casBaudsComboBox, m_poUI->casHintLabel
     };
 
     if((_ePage < ePageImage) || (_ePage > ePageBin)) _ePage = ePageImage;

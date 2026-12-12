@@ -1749,6 +1749,16 @@
         </item>
        </layout>
       </item>
+      <item row="11" column="1" colspan="3">
+       <widget class="QLabel" name="casHintLabel">
+        <property name="text">
+         <string>On the MSX: SHIFT+F2 then F5 (CLOAD"run), play, then F5 (RUN) when it shows Ok</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
      </layout>
     </item>
     <item>
