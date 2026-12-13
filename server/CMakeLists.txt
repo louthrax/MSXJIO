@@ -121,9 +121,9 @@ if(WIN32)
   set(APP_ICON ${CMAKE_CURRENT_BINARY_DIR}/JIOServer.ico)
   add_custom_command(
     OUTPUT ${APP_ICON}
-    COMMAND magick -background none ${CMAKE_CURRENT_SOURCE_DIR}/JIOServer.svg
+    COMMAND magick -background none ${CMAKE_CURRENT_SOURCE_DIR}/icons/JIOServer.svg
             -define icon:auto-resize=16,24,32,48,64,128,256 ${APP_ICON}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/JIOServer.svg
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/icons/JIOServer.svg
     COMMENT "Generating JIOServer.ico from the SVG"
     VERBATIM)
 
@@ -142,8 +142,8 @@ if(APPLE)
   set(APP_ICNS ${CMAKE_CURRENT_BINARY_DIR}/JIOServer.icns)
   add_custom_command(OUTPUT ${APP_ICNS}
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/svg2icns.sh
-            ${CMAKE_CURRENT_SOURCE_DIR}/JIOServer.svg ${APP_ICNS}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/JIOServer.svg
+            ${CMAKE_CURRENT_SOURCE_DIR}/icons/JIOServer.svg ${APP_ICNS}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/icons/JIOServer.svg
     COMMENT "Generating JIOServer.icns from the SVG" VERBATIM)
   set_source_files_properties(${APP_ICNS} PROPERTIES
     GENERATED TRUE MACOSX_PACKAGE_LOCATION Resources)
@@ -174,9 +174,9 @@ if(ANDROID)
     add_custom_command(OUTPUT ${_dir}/icon.png
       COMMAND ${CMAKE_COMMAND} -E make_directory ${_dir}
       COMMAND ${CMAKE_COMMAND} -E env SELF_CALL=1
-              inkscape ${CMAKE_CURRENT_SOURCE_DIR}/JIOServer.svg -w ${_size} -h ${_size}
+              inkscape ${CMAKE_CURRENT_SOURCE_DIR}/icons/JIOServer.svg -w ${_size} -h ${_size}
               --export-type=png --export-filename=${_dir}/icon.png
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/JIOServer.svg
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/icons/JIOServer.svg
       COMMENT "Rendering Android icon (${_dpi}, ${_size}px)" VERBATIM)
     list(APPEND _icons ${_dir}/icon.png)
   endforeach()

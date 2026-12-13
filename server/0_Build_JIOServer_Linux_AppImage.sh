@@ -13,7 +13,7 @@ set -euo pipefail
 NAME=JIOServer
 TARGET=JIOServer
 DESKTOP_FILE=JIOServer.desktop
-ICON=JIOServer.svg
+ICON=icons/JIOServer.svg
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # JIO-CAS loader embedded in the server (Bin.qrc, Cas.qrc): made on the host if missing or outdated
@@ -36,14 +36,14 @@ mkdir -p "$BUILD_DIR" "$SCRIPT_DIR/0_Builds"
 # integration (OpenGL contexts on Wayland), which linuxdeploy-plugin-qt only deploys for Wayland
 # compositors: copied, its dependencies deployed by linuxdeploy (--deploy-deps-only).
 docker run --rm --platform "$PLATFORM" -u "$(id -u):$(id -g)" \
-  -e HOME=/tmp -e SRC_DIR="$SRC_DIR" -e TARGET="$TARGET" -e DESKTOP_FILE="$DESKTOP_FILE" -e ICON="$ICON" \
+  -e HOME=/tmp -e SRC_DIR="$SRC_DIR" -e TARGET="$TARGET" -e DESKTOP_FILE="$DESKTOP_FILE" -e ICON="$ICON" -e NAME="$NAME" \
   --mount type=bind,src="$REPO_DIR",dst=/src \
   --mount type=bind,src="$BUILD_DIR",dst=/build \
   -w /build "$IMAGE" bash -lc '
     set -e
     cmake -G Ninja -S "$SRC_DIR" -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/qt/install
     cmake --build /build --target "$TARGET"
-    SELF_CALL=1 inkscape "$SRC_DIR/$ICON" --export-type=png -w 256 -h 256 --export-filename="/build/${ICON%.svg}.png"
+    SELF_CALL=1 inkscape "$SRC_DIR/$ICON" --export-type=png -w 256 -h 256 --export-filename="/build/$NAME.png"
     EGL_PLUGIN="$(/qt/install/bin/qmake -query QT_INSTALL_PLUGINS)/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so"
     EGL=/build/AppDir/usr/plugins/wayland-graphics-integration-client
     WAYLAND=()
@@ -55,7 +55,7 @@ docker run --rm --platform "$PLATFORM" -u "$(id -u):$(id -g)" \
     fi
     LD_LIBRARY_PATH=/qt/install/lib QMAKE=/qt/install/bin/qmake linuxdeploy --appdir=/build/AppDir "${WAYLAND[@]}" \
       --executable="/build/$TARGET" --plugin=qt --output=appimage \
-      --desktop-file="$SRC_DIR/$DESKTOP_FILE" -i "/build/${ICON%.svg}.png"
+      --desktop-file="$SRC_DIR/$DESKTOP_FILE" -i "/build/$NAME.png"
   '
 
 cp -f "$BUILD_DIR"/*.AppImage "$SCRIPT_DIR/0_Builds/$PACKAGE.AppImage"

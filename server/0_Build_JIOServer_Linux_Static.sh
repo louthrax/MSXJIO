@@ -10,7 +10,7 @@ set -euo pipefail
 # the package name, the CMake target (and its executable), the project files added to the zip
 NAME=JIOServer
 TARGET=JIOServer
-EXTRA_FILES=(JIOServer.svg)
+EXTRA_FILES=(icons/JIOServer.svg)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # JIO-CAS loader embedded in the server (Bin.qrc, Cas.qrc): made on the host if missing or outdated
@@ -42,5 +42,5 @@ docker run --rm --platform "$PLATFORM" -u "$(id -u):$(id -g)" \
   '
 
 rm -f "$SCRIPT_DIR/0_Builds/$PACKAGE.zip"
-(cd "$SCRIPT_DIR" && 7z a -tzip "0_Builds/$PACKAGE.zip" "$BUILD_DIR/$TARGET" "${EXTRA_FILES[@]}")
+(cd "$SCRIPT_DIR" && 7z a -tzip "0_Builds/$PACKAGE.zip" "$BUILD_DIR/$TARGET" "${EXTRA_FILES[@]/#/$SCRIPT_DIR/}")
 echo "Package: $SCRIPT_DIR/0_Builds/$PACKAGE.zip"

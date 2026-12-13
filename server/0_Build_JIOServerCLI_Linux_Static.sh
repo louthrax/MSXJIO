@@ -42,5 +42,5 @@ docker run --rm --platform "$PLATFORM" -u "$(id -u):$(id -g)" \
   '
 
 rm -f "$SCRIPT_DIR/0_Builds/$PACKAGE.zip"
-(cd "$SCRIPT_DIR" && 7z a -tzip "0_Builds/$PACKAGE.zip" "$BUILD_DIR/$TARGET" "${EXTRA_FILES[@]}")
+(cd "$SCRIPT_DIR" && 7z a -tzip "0_Builds/$PACKAGE.zip" "$BUILD_DIR/$TARGET" "${EXTRA_FILES[@]/#/$SCRIPT_DIR/}")
 echo "Package: $SCRIPT_DIR/0_Builds/$PACKAGE.zip"
