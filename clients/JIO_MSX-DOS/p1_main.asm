@@ -104,12 +104,20 @@ R_DCOMPR	EQU	20H
 R_GETYPR	EQU	28H
 R_CALLF		EQU	30H
 
+; Mod: messages one after the other, each ended by 0, no code or size (C4C21 skips the messages before the one asked):
+; DOSST1 gives the code of the message, checked at assembly (codes in order, DOSGAP for a code without message)
 DOSST1		MACRO   X,Y
-		LOCAL   _D1
-		DEFB    X
-		DEFB    _D1-$
+	IF X <> DOS_MSGN
+		ERROR	"DOSST1: message code out of order"
+	ENDIF
 		DEFB    Y
-_D1:		DEFB    0
+		DEFB    0
+DOS_MSGN	DEFL	DOS_MSGN+DOS_MSGD
+		ENDM
+
+DOSGAP		MACRO
+		DEFB    0
+DOS_MSGN	DEFL	DOS_MSGN+DOS_MSGD
 		ENDM
 
 IFDEF NODOS1
@@ -6191,9 +6199,19 @@ J4BF5:		EX      DE,HL
 		JR      NZ,J4BF5
 		RET
 
-J4C09:		LD      HL,I4D0E
+; Mod: messages ended by 0 (see DOSST1), error code FFH = first one
+J4C09:		PUSH    AF
+		CPL				; error message number = FFH - error code
+		CP      I_ERRN
+		JR      NC,J4C0A		; no message
+		LD      HL,I4D0E
 		CALL    C4C21
-		RET     Z
+		JR      NZ,J4C0A		; no message
+		INC     SP			; saved error code dropped (A = 0, Zx set)
+		INC     SP
+		RET
+
+J4C0A:		POP     AF
 		PUSH    AF
 		CP      64
 		LD      A,11
@@ -6201,30 +6219,41 @@ J4C09:		LD      HL,I4D0E
 		LD      A,12
 J4C19:		CALL    C4C1E
 		POP     AF
+		OR      A			; error code (not 0): Zx reset
 		RET
 
-; Subroutine 
+; Subroutine copy message A (1 = first) to buffer DE
 C4C1E:		LD      HL,I4C4A
+		DEC     A
 
-; Subroutine 
+; Subroutine copy message to buffer
+; Input:  A  = number of the message (0 = first)
+;         HL = pointer to the messages (each ended by 0, an empty message: no message)
+;         DE = pointer to buffer
+; Output: Zx set, A = 0, HL = pointer after the 0 copied in the buffer, if the message exists
+;         Zx reset if empty message
 C4C21:		PUSH    BC
 		PUSH    DE
-		LD      E,A
-J4C2F:		LD      A,(HL)
+		LD      B,A
+		INC     B
+		XOR     A
+		JR      J4C2E
+
+J4C2A:		CP      (HL)			; skip a message
+		INC     HL
+		JR      NZ,J4C2A
+J4C2E:		DJNZ    J4C2A
+		CP      (HL)
+		JR      NZ,J4C3F
+		INC     A			; empty message: no message
+		JR      J4C44
+
+J4C3F:		LD      A,(HL)
+		LD      (DE),A
+		INC     HL
+		INC     DE
 		OR      A
-		LD      A,E
-		JR      Z,J4C44
-		SUB     (HL)
-		INC     HL
-		LD      C,(HL)
-		LD      B,00H
-		INC     HL
-		JR      Z,J4C3F
-		ADD     HL,BC
-		JR      J4C2F
-J4C3F:		POP     DE
-		PUSH    DE
-		LDIR
+		JR      NZ,J4C3F
 		EX      DE,HL
 J4C44:		POP     DE
 		POP     BC
@@ -6235,6 +6264,8 @@ J4C44:		POP     DE
 ; *** Messages ***
 ; ------------------------------------------------------------------------------
 
+DOS_MSGN	DEFL	1
+DOS_MSGD	DEFL	1
 I4C4A:		DOSST1  1,"Not enough memory"
 		DOSST1  2,"Drive name? ("
 		DOSST1  3,") "
@@ -6247,9 +6278,10 @@ I4C4A:		DOSST1  1,"Not enough memory"
 		DOSST1  10,"*** "
 		DOSST1  11,"System error "
 		DOSST1  12,"User error "
-		DEFB    0
 
 ; ERRORS
+DOS_MSGN	DEFL	0FFH
+DOS_MSGD	DEFL	-1
 I4D0E:		DOSST1  0FFH,"Incompatible disk"
 		DOSST1  0FEH,"Write error"
 		DOSST1  0FDH,"Disk error"
@@ -6264,9 +6296,27 @@ I4D0E:		DOSST1  0FFH,"Incompatible disk"
 		DOSST1  0F4H,"Wrong disk for file"
 		DOSST1  0F3H,"Seek error"
 		DOSST1  0F2H,"Bad file allocation table"
+		DOSGAP				; F1H
 		DOSST1  0F0H,"Cannot format this drive"
+		DOSGAP				; EFH
+		DOSGAP				; EEH
+		DOSGAP				; EDH
+		DOSGAP				; ECH
+		DOSGAP				; EBH
+		DOSGAP				; EAH
+		DOSGAP				; E9H
+		DOSGAP				; E8H
+		DOSGAP				; E7H
+		DOSGAP				; E6H
+		DOSGAP				; E5H
+		DOSGAP				; E4H
+		DOSGAP				; E3H
+		DOSGAP				; E2H
+		DOSGAP				; E1H
+		DOSGAP				; E0H
 		DOSST1  0DFH,"Internal error"
 		DOSST1  0DEH,"Not enough memory"
+		DOSGAP				; DDH
 		DOSST1  0DCH,"Invalid MSX-DOS call"
 		DOSST1  0DBH,"Invalid drive"
 		DOSST1  0DAH,"Invalid filename"
@@ -6302,16 +6352,52 @@ I4D0E:		DOSST1  0FFH,"Incompatible disk"
 		DOSST1  0BCH,"RAM disk (drive H:) already exists"
 		DOSST1  0BBH,"RAM disk does not exist"
 		DOSST1  0BAH,"File handle has been deleted"
+		DOSGAP				; B9H
 		DOSST1  0B8H,"Invalid sub-function number"
 		DOSST1  0B7H,"Invalid File Control Block"
+		DOSGAP				; B6H
+		DOSGAP				; B5H
+		DOSGAP				; B4H
+		DOSGAP				; B3H
+		DOSGAP				; B2H
+		DOSGAP				; B1H
+		DOSGAP				; B0H
+		DOSGAP				; AFH
+		DOSGAP				; AEH
+		DOSGAP				; ADH
+		DOSGAP				; ACH
+		DOSGAP				; ABH
+		DOSGAP				; AAH
+		DOSGAP				; A9H
+		DOSGAP				; A8H
+		DOSGAP				; A7H
+		DOSGAP				; A6H
+		DOSGAP				; A5H
+		DOSGAP				; A4H
+		DOSGAP				; A3H
+		DOSGAP				; A2H
+		DOSGAP				; A1H
+		DOSGAP				; A0H
 		DOSST1  09FH,"Ctrl-STOP pressed"
 		DOSST1  09EH,"Ctrl-C pressed"
 		DOSST1  09DH,"Disk operation aborted"
 		DOSST1  09CH,"Error on standard output"
 		DOSST1  09BH,"Error on standard input"
+		DOSGAP				; 9AH
+		DOSGAP				; 99H
+		DOSGAP				; 98H
+		DOSGAP				; 97H
+		DOSGAP				; 96H
+		DOSGAP				; 95H
+		DOSGAP				; 94H
+		DOSGAP				; 93H
+		DOSGAP				; 92H
+		DOSGAP				; 91H
+		DOSGAP				; 90H
 		DOSST1  08FH,"Wrong version of command"
 		DOSST1  08EH,"Unrecognized command"
 		DOSST1  08DH,"Command too long"
+		DOSGAP				; 8CH
 		DOSST1  08BH,"Invalid parameter"
 		DOSST1  08AH,"Too many parameters"
 		DOSST1  089H,"Missing parameter"
@@ -6323,6 +6409,10 @@ I4D0E:		DOSST1  0FFH,"Incompatible disk"
 		DOSST1  083H,"Cannot create destination file"
 		DOSST1  082H,"File cannot be copied onto itself"
 		DOSST1  081H,"Cannot overwrite previous destination file"
+		DOSGAP				; 80H
 		DOSST1  07FH,"Insert MSX-DOS2 disk in drive \x07:"		; rem: \x07 = bell
 		DOSST1  07EH,"Press any key to continue... "
-		DEFB    0
+I_ERRN		EQU	0FFH-07EH+1	; number of error messages (codes FFH down to 7EH)
+	IF DOS_MSGN <> 07EH-1
+		ERROR	"I_ERRN: last error message code is not 7EH"
+	ENDIF
