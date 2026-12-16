@@ -22,7 +22,7 @@
 ; 09. Check if boot sector contains a valid boot loader or extended boot signature (FAT16)
 ; 10. Added BOOTCODE option
 ; 11. Added TURBOR and DOSV231 options (not included: rom disk driver, boot logic, DOS1 mode, Kanji)
-; 12. Optmized code / removed unused code (OPTM)
+; 12. Optmized code / removed unused code
 ; 13. JIO: no boot sector, MSXDOS2.SYS is loaded from the JIO server, no sector buffer and DPB allocated
 ; 14. RAMROM: ROM in a segment of the memory mapper, loaded by JIO-ROM.COM or JIO-ROM.CAS (see p3_paging.asm)
 
@@ -4142,55 +4142,10 @@ J65D5:		CP      0BAH			; DOS2 error code which need translation to BASIC error c
 		CP      3CH			; need to close i/o channels ?
 		JR      C,J6623			; nope, skip
 J65E6:		DEFB    001H
-	IF OPTM = 0
-		LD      E,03CH
-		DEFB    001H
-	ENDIF
 J65EA:		LD      E,03DH
 		DEFB    001H
 
 J65ED:		LD      E,03EH
-	IF OPTM = 0
-		DEFB    001H
-
-		LD      E,03FH
-		DEFB    001H
-
-		LD      E,040H
-		DEFB    001H
-
-		LD      E,041H
-		DEFB    001H
-
-		LD      E,042H
-		DEFB    001H
-
-		LD      E,043H
-		DEFB    001H
-
-		LD      E,044H
-		DEFB    001H
-
-		LD      E,045H
-		DEFB    001H
-
-		LD      E,046H
-		DEFB    001H
-
-		LD      E,047H
-		DEFB    001H
-
-		LD      E,048H
-		DEFB    001H
-
-		LD      E,049H
-		DEFB    001H
-
-		LD      E,04AH
-		DEFB    001H
-
-		LD      E,04BH
-	ENDIF
 		XOR     A
 		LD      (NLONLY),A              ; not loading basic program, close i/o channels when requested
 		PUSH    DE			; store BASIC error code
@@ -4216,19 +4171,8 @@ J6630:		LD      E,2
 
 J6633:		LD      E,032H
 		DEFB    001H
-	IF OPTM = 0
-		LD      E,034H
-		DEFB    001H
-
-		LD      E,035H
-		DEFB    001H
-	ENDIF
 J663C:		LD      E,036H
 		DEFB    001H
-	IF OPTM = 0
-		LD      E,037H
-		DEFB    001H
-	ENDIF
 J6642:		LD      E,038H
 		DEFB    001H
 

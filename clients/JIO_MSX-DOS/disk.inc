@@ -17,7 +17,6 @@
 
 ; DOS2 compile options
 ; --------------------
-; OPTM		0 = original code, 1 = optimized code
 ; FAT16		Include FAT16 for the DOS 2 kernel
 ; NODOS1	Remove DOS 1 msxdos.sys entry points to free rom space
 ; FASTALLOC	Calculate max 4K free clusters for large drives in ALLOC function to avoid slow DIR command
@@ -35,7 +34,6 @@
 
 
 ; Apply to all targets
-	OPTM	EQU	1
 	BTWAIT	EQU	$5000
 
 IF PPIDE || JIO || UART

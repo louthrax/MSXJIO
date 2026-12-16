@@ -17,7 +17,7 @@
 ; 04. Use Extended BPB serial on FAT16 partitions (todo: FAT16_EBS)
 ; 05. Use Microsoft standards to determine if partition is FAT16 or FAT12 (DPBSET)
 ; 06. Changed the free disk calculation routine for FAT16 partitions
-; 07. Optmized code / removed unused code (OPTM)
+; 07. Optmized code / removed unused code
 ; 08. Added DOSV231 option
 ; 09. Undelete flag for DOS1 / FAT16 partitions (DIRTYBIT)
 ; 10. JIO: local drives (FAT12) and JIO drives served by the JIO server (rfs.asm).
@@ -160,14 +160,6 @@ J0101:		LD	B,5			; number of buffers
 		CALL	RFS_INIT		; JIO remote file system (HYBRID: C_RFSINIT of p1_main.asm)
 	ENDIF
 		CALL	K_CON_INIT
-	IF OPTM = 0
-		; copy cursor on/off escape codes to data segment
-		; used in K_FLUSHBUF
-		LD	HL,I0178
-		LD	DE,I_B066
-		LD	BC,6
-		LDIR
-	ENDIF
 		LD	A,1
 		LD	(ST_COU),A
 		LD	(IY+16),0FFH
@@ -205,11 +197,6 @@ I012C:		DEFB	0FFH
 
 		DEFB	0
 
-	IF OPTM = 0
-		; cursor on/of escape codes (used in K_FLUSHBUF)
-I0178:		DEFB	27,"y5"
-		DEFB	27,"x5"
-	ENDIF
 ; ---------------------------------------------------------
 ; Subroutine allocate and initialize drive tables
 ; Input:  B  = number of drives
@@ -917,10 +904,6 @@ I05AC:		LD	DE,I05AC
 		LD	(HL),B
 J05B9:		POP	HL
 		CALL	C08B2
-	IF OPTM = 0
-		OR	A
-		RET	Z
-	ENDIF
 		CP	0AH
 		RET	Z
 		CP	0DH
@@ -996,7 +979,7 @@ J0649:		LD	(HL),E
 		LD	A,E
 		INC	B
 		CALL	C0836
-		JP	C0821			; OPTM: call/ret=jp
+		JP	C0821			; call/ret=jp
 
 J0653:		LD	A,E
 		CALL	C17D6
@@ -1706,114 +1689,10 @@ KB_CHAROUT:	CALL	H_CHOU
 		POP	IX
 		RET
 
-	IF OPTM = 1
-
 ; Screen output is not buffered: keep the H.CHFL hook for compatibility
-; the rest of the code is never executed because D_BB77 remains 0.
+; (the original buffered output code was never executed because D_BB77 remains 0: removed)
 K_CHARFLUSH:	JP	H_CHFL
 
-	ELSE
-; Unused code
-Q_0A7B: 	LD	E,A
-		CP	1BH
-		CALL	Z,K_CHARFLUSH
-		LD	HL,D_BB76
-		BIT	0,(HL)
-		RES	0,(HL)
-		JR	NZ,J0A91
-		CALL	C17D6
-		JR	NC,J0A91
-		SET	0,(HL)
-J0A91:		LD	A,2
-		LD	(CH_COU),A
-		LD	A,(D_BB77)
-		LD	C,A
-		LD	B,00H
-		LD	HL,D_B06C
-		ADD	HL,BC
-		LD	(HL),E
-		INC	A
-		LD	(D_BB77),A
-		CP	64H
-		JR	Z,K_FLUSHBUF
-		LD	A,(ESCCNT)
-		OR	A
-		JR	NZ,K_FLUSHBUF
-		LD	A,E
-		CP	0AH
-		JR	Z,K_FLUSHBUF
-		CP	07H
-		JR	Z,K_FLUSHBUF
-		RET
-
-; Subroutine flush screen output buffer (if any)
-K_CHARFLUSH:	CALL	H_CHFL
-		PUSH	AF
-		LD	A,(D_BB77)
-		OR	A
-		JR	Z,J0ACC
-		PUSH	BC
-		PUSH	DE
-		PUSH	HL
-		CALL	K_FLUSHBUF
-		POP	HL
-		POP	DE
-		POP	BC
-J0ACC:		POP	AF
-		RET
-
-; Subroutine flush screen output buffer
-K_FLUSHBUF:	EX	AF,AF'
-		EXX
-		PUSH	AF
-		PUSH	BC
-		PUSH	DE
-		PUSH	HL
-		PUSH	IX
-		PUSH	IY
-		LD	HL,D_B06C
-		LD	A,(D_BB76)
-		BIT	0,A
-		PUSH	AF
-		LD	A,(D_BB77)
-		JR	Z,J0AE9
-		DEC	A
-		JR	Z,J0B07
-J0AE9:		LD	B,A
-		LD	A,(ESCCNT)
-		OR	A
-		JR	NZ,J0AF6
-		LD	HL,ISB069
-		INC	B
-		INC	B
-		INC	B
-J0AF6:		CALL	SFLUSH
-		PUSH	HL
-		LD	HL,I_B066
-		LD	B,3
-		LD	A,(ESCCNT)
-		OR	A
-		CALL	Z,SFLUSH
-		POP	HL
-J0B07:		XOR	A
-		LD	(D_BB77),A
-		LD	(CH_COU),A
-		POP	AF
-		JR	Z,J0B1A
-		LD	A,(HL)
-		LD	(D_B06C),A
-		LD	A,1
-		LD	(D_BB77),A
-J0B1A:		POP	IY
-		POP	IX
-		POP	HL
-		POP	DE
-		POP	BC
-		POP	AF
-		EXX
-		EX	AF,AF'
-		RET
-	ENDIF ; OPTM
 
 ; Subroutine output character to printer
 KB_LPTOUT:	CALL	H_LSTO
@@ -1835,14 +1714,14 @@ KB_LPTSTAT:	CALL	H_LSTS
 ; Subroutine get character from AUX device
 KB_AUXIN:	CALL	K_CHARFLUSH
 		LD	HL,SAUXIN
-		JP	C3726			; OPTM: call/ret=jp
+		JP	C3726			; call/ret=jp
 
 KB_AUXOUTC:	LD	A,C
 
 ; Subroutine output character to AUX device
 KB_AUXOUT:	CALL	K_CHARFLUSH
 		LD	HL,SAUXOUT
-		JP	C3726			; OPTM: call/ret=jp
+		JP	C3726			; call/ret=jp
 
 ; Subroutine check and handle CTRL-STOP
 KB_CHECK_STOP:	PUSH	AF
@@ -2497,21 +2376,6 @@ J0F71:		POP	BC
 
 I0F76:		DEFW	0
 
-	IF OPTM = 0
-		; Unused code
-		LD	HL,(D_BBEE)
-J0F7B:		LD	A,H
-		OR	L
-		RET	Z
-		LD	E,(HL)
-		INC	HL
-		LD	D,(HL)
-		DEC	HL
-		CALL	K_FREE_P2
-		EX	DE,HL
-		LD	(D_BBEE),HL
-		JR	J0F7B
-	ENDIF
 
 ; Subroutine search for environment
 ; Outputs Cx set if found
@@ -3439,10 +3303,6 @@ C14F4:		PUSH	BC
 		LD	(IX+26),L
 		LD	(IX+27),H
 		PUSH	HL
-	IF OPTM = 0
-		LD	BC,0
-		ADD	HL,BC
-	ENDIF
 		LD	C,(HL)
 		INC	HL
 		LD	B,(HL)
@@ -3534,19 +3394,13 @@ J1582:		POP	HL
 		LD	(HL),00H
 J1597:		POP	HL
 		POP	BC
-	IF OPTM = 0
-		JR	NZ,C159F
-		CALL	C1C40
-		RET
-	ELSE
 		JP	Z,C1C40
-	ENDIF
 
 ; ---------------------------------------------------------
 ; Subroutine initialize whole path buffer and select root directory
 ; ---------------------------------------------------------
 C159F:		CALL	C16BC
-		JP	C1C3D			; OPTM: call/ret=jp
+		JP	C1C3D			; call/ret=jp
 
 ; ---------------------------------------------------------
 ; Subroutine next directory
@@ -3577,7 +3431,7 @@ J15C9:		POP	DE
 		RET
 
 J15CD:		POP	AF
-		JP	C1C30			; OPTM: call/ret=jp
+		JP	C1C30			; call/ret=jp
 
 ; ---------------------------------------------------------
 ; Subroutine does directory entry match the search
@@ -4539,21 +4393,13 @@ C1B27:		PUSH	DE
 		LD	DE,11
 		ADD	HL,DE
 		EX	DE,HL
-	IF OPTM = 0
-		LD	HL,I1B5E
-	ELSE
 		LD	HL,I254D
-	ENDIF
 		LD	A,10H
 		CALL	C1B69
 		LD	HL,32
 		ADD	HL,DE
 		EX	DE,HL
-	IF OPTM = 0
-		LD	HL,I1B5D
-	ELSE
 		LD	HL,I254C
-	ENDIF
 		LD	BC,(D_BBE8)
 		LD	A,10H
 		CALL	C1B69
@@ -4563,10 +4409,6 @@ C1B27:		PUSH	DE
 		POP	DE
 		RET
 
-	IF OPTM = 0
-I1B5D:		DEFB	"."
-I1B5E:  	DEFB    ".          "
-	ENDIF
 
 ; Subroutine setup directory entry
 ; Input:  HL = pointer to file name
@@ -4928,7 +4770,7 @@ J1D39:		EX	AF,AF'
 		LD	(DE),A
 		LD	BC,1
 		LD	A,0FFH
-		JP	C2753			; OPTM: call/ret=jp
+		JP	C2753			; call/ret=jp
 
 ; Subroutine read from file handle
 C1D47:		CALL	C2136
@@ -5238,7 +5080,7 @@ J1F05:		LD	BC,12
 F_DELETE:	CALL	C19B2
 		RET	NZ
 		LD	A,0FFH
-		JP	C2332			; OPTM: call/ret=jp
+		JP	C2332			; call/ret=jp
 
 ; ---------------------------------------------------------
 ; Function $52 _HDELETE
@@ -5254,7 +5096,7 @@ F_HDELETE:	CALL	C2136
 		RET	NZ
 		CALL	C1C70
 		LD	A,0FFH
-		JP	C2332			; OPTM: call/ret=jp
+		JP	C2332			; call/ret=jp
 
 ; ---------------------------------------------------------
 ; Function $4E _RENAME
@@ -5263,7 +5105,7 @@ F_RENAME:	PUSH	HL
 		CALL	C19B2
 		POP	BC
 		RET	NZ
-		JP	C2398			; OPTM: call/ret=jp
+		JP	C2398			; call/ret=jp
 
 ; ---------------------------------------------------------
 ; Function $53 _HRENAME
@@ -5293,7 +5135,7 @@ F_MOVE:		PUSH	HL
 		CALL	C19B2
 		POP	BC
 		RET	NZ
-		JP	C23FD			; OPTM: call/ret=jp
+		JP	C23FD			; call/ret=jp
 
 ; ---------------------------------------------------------
 ; Function $54 _HMOVE
@@ -5445,12 +5287,7 @@ J201C:		XOR	A
 ; Function $60 _FORK
 ; ---------------------------------------------------------
 F_FORK:		
-	IF OPTM = 0
-		LD	HL,64
-		ADD	HL,HL
-	ELSE
 		LD	HL,128
-	ENDIF
 		CALL	K_ALLOC_P2
 		RET	NZ
 		LD	DE,(D_BBF0)
@@ -6719,13 +6556,6 @@ J273C:		LD	A,D
 		RES	7,D
 		RET
 
-	IF OPTM = 0
-		; Subroutine zero write to FIB
-		; Not used
-Q_274D:		AND	04H
-		OR	02H
-		JR	C275B
-	ENDIF
 
 ; Subroutine write to FIB
 ; Input:  BC = size
@@ -8293,7 +8123,7 @@ J2FCF:		LD	A,B
 		PUSH	BC
 		LD	B,A
 J2FD7:		PUSH	BC
-		CALL	Z,C2CB7			; OPTM: jr nz;call = call z
+		CALL	Z,C2CB7			; jr nz;call = call z
 J2FDD:		LD	B,00H
 	IFDEF FAT16
 		CALL	BUF_2F
