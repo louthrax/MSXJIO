@@ -204,6 +204,7 @@ private:
     void                vDOS_GET_CURRENT_DIRECTORY(unsigned char _ucDriveNumber);
     void                vDOS_CHANGE_CURRENT_DIRECTORY(const tdFileInfoBlock &_roFIB, const QString &_szMSXPath);
     void                vDOS_GET_WHOLE_PATH_STRING();
+    void                vJIO_GET_LONG_NAME(unsigned char _ucOffset, unsigned short int _uiSize);
 
     Task                oParser();
 
@@ -266,6 +267,7 @@ private:
     QMap<quint32, QString>          m_oFindEntries;         // FIB find id -> host path of entry found
     quint32                         m_uiNextFindId = 0;
     QString                         m_szWholePath;          // whole path of last entry found (_WPATH)
+    QString                         m_szLastFoundPath;      // host path of last entry found (long name, JIO_GET_LONG_NAME)
     QTemporaryDir                   *m_poRamDisk = nullptr;  // RAM disk H: (_RAMD), temporary directory
     unsigned char                   m_ucRamDiskSegments = 0; // RAM disk size (16 KB segments, 0 = no RAM disk)
 };

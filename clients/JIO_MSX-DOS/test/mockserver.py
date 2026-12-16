@@ -56,6 +56,7 @@ assert struct.calcsize(FIBFMT) == 50
 E_OK, E_IDRV, E_NOFIL, E_NODIR, E_DUPF, E_DIRNE = 0, 0xDB, 0xD7, 0xD6, 0xD3, 0xD0
 E_DIRX, E_FILEX, E_IHAND = 0xCC, 0xCB, 0xC3
 E_FILRO = 0xD1
+E_ELONG = 0xBF
 E_DKFUL, E_RAMDX, E_NORAM = 0xD4, 0xBC, 0xDE
 E_WPROT = 0xF8
 READONLY = bool(os.environ.get('MOCK_READONLY'))
@@ -240,6 +241,7 @@ class Server:
         self.next_find = 0
         self.cur = 0
         self.wpath = ''
+        self.lastfound = ''             # host path of the last entry found (function A0H)
         self.ram_destroy()
 
     def ram_destroy(self):
@@ -377,6 +379,7 @@ class Server:
         self.finds[fid] = p
         dr = self.rel(d, os.path.dirname(p))
         self.wpath = (dr + '\\' if dr else '') + dos_name(p)
+        self.lastfound = p
         return self.fib(p, d, fid, mask, attrs)
 
     @staticmethod
@@ -737,6 +740,16 @@ class Server:
             pos = s.rfind(b'\\') + 1
             LOG.write('WPATH -> %r\n' % s)
             return [bytes([0, pos, len(s)]), s]
+        if func == 0xA0:
+            # JIO extension (BDOS function A0H): long host name of the last entry found (ASCIIZ, 255 characters at
+            # most), read like _READ: offset, size
+            o, n = r.byte(), r.word()
+            if self.lastfound:
+                e, s = E_OK, (os.path.basename(self.lastfound).encode('latin1', 'replace')[:255] + b'\0')[o:o + n]
+            else:
+                e, s = E_NOFIL, b''
+            LOG.write('LNAME %d %d -> %02X %r\n' % (o, n, e, s))
+            return [struct.pack('<BH', e, len(s))] + ([s] if s else [])
         LOG.write('*** unsupported function %02X\n' % func)
         return []
 

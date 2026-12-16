@@ -190,6 +190,7 @@ The server answers with zero, one or more response packets (sync bytes `0xFF ...
 | `0x59`   | _GETCD    | drive (byte, 0 = current, 1 = A:)                            | size (byte, including the `0x00`) ; path (string)  |
 | `0x5A`   | _CHDIR    | path                                                         | error (byte)                                       |
 | `0x5E`   | _WPATH    | none                                                         | error (byte), offset of last item (byte), size (byte, including the `0x00`) ; whole path of last entry found (string) |
+| `0xA0`   | LONG NAME | offset (byte), size (word)                                   | error (byte), size (word) ; part of the long host name of the last entry found (string, 255 characters at most, including the `0x00`: from offset, size bytes at most) |
 | `0x68`   | _RAMD     | size (byte: `0x00` = destroy, `0x01`-`0xFE` = create with this number of 16 KB segments, `0xFF` = get size) | error (byte), RAM disk size (byte, segments, 0 = no RAM disk), drives served (byte, bit 0 = A:) |
 
 Notes:
@@ -197,6 +198,7 @@ Notes:
 - Paths without a drive use the drive selected by _SELDSK. Relative paths use the current directory of the drive (_CHDIR).
 - Device names (CON, AUX, PRN, LST, NUL) and the FCB functions (MSX-DOS 1) are handled by the client, using the functions above.
 - A _READ or _WRITE never crosses a 16 KB page boundary of the client memory.
+- LONG NAME (`0xA0`, JIO extension) is sent by the clients for the BDOS function `0xA0`: the program gets the long host name of the last entry found (8.3 alias on the MSX) in a 256 bytes buffer. Like _READ, the name is read in parts that do not cross a 16 KB page boundary of the client memory (offset = bytes already read). Error `0xD7` (.NOFIL) when no entry was found. MSXDOS2.SYS does not copy the buffer of an unknown BDOS function: the MSX-DOS 2 ROM writes the name directly in the TPA segments, as for _READ.
 - When the server is read only, the functions that would modify a served directory (_FNEW, _CREATE, _WRITE, _DELETE, _RENAME, _MOVE, _ATTR and _FTIME with set, and the handle versions) answer `0xF8` (.WPROT, write protected disk). Files are opened read only on the host. The RAM disk H: stays writable.
   
   

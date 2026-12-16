@@ -326,6 +326,7 @@ const char *tdFunctionToString(tdFunction func)
         ENUM_CASE(DOS_GET_SET_DISK_CHECK_STATUS)
         ENUM_CASE(DOS_GET_MSX_DOS_VERSION_NUMBER)
         ENUM_CASE(DOS_GET_SET_REDIRECTION_STATUS)
+        ENUM_CASE(JIO_GET_LONG_NAME)
     default: return "Unhandled";
     }
 }
@@ -396,6 +397,7 @@ static bool bKeepsFindEntries(unsigned char _ucFunction)
     case DOS_GET_CURRENT_DIRECTORY:
     case DOS_CHANGE_CURRENT_DIRECTORY:
     case DOS_GET_WHOLE_PATH_STRING:
+    case JIO_GET_LONG_NAME:
         return true;
     default:
         return false;
@@ -694,6 +696,13 @@ Task Server::oParser()
 
             case DOS_GET_WHOLE_PATH_STRING:
                 vDOS_GET_WHOLE_PATH_STRING();
+                break;
+
+            case JIO_GET_LONG_NAME:
+                vReceive(&ucByte1, sizeof(ucByte1), 0, uiCRC);
+                vReceive(&uiWord1, sizeof(uiWord1), 0, uiCRC);
+                vLog(eLogBDOSDetails, "Offset %d | Size %d\n", ucByte1, uiWord1);
+                vJIO_GET_LONG_NAME(ucByte1, uiWord1);
                 break;
 
             default:

@@ -72,6 +72,7 @@ void Server::vResetNFS()
 
     m_oFindEntries.clear();
     m_szWholePath.clear();
+    m_szLastFoundPath.clear();
     m_ucCurrentPhysicalDrive = 0;
 
     // the RAM disk does not survive a reset of the MSX
@@ -405,6 +406,7 @@ void Server::vSetFindEntry(tdFileInfoBlock &_roFIB, const QString &_szHostPath, 
     QString szDirectory = szRelativePath(_ucDrive, QFileInfo(_szHostPath).path());
     QString szName = szGetDosName(_szHostPath);
     m_szWholePath = szDirectory.isEmpty() ? szName : szDirectory + "\\" + szName;
+    m_szLastFoundPath = _szHostPath;
 
     vFillFIB(_roFIB, _szHostPath, _ucDrive);
 }
@@ -1620,4 +1622,39 @@ void Server::vDOS_GET_WHOLE_PATH_STRING()
     vLog(eLogBDOSDetails, "Result: %s\n", acPath.constData());
     vBDOSAnswer(&s, sizeof(s));
     vBDOSData(acPath.constData(), s.ucSize);
+}
+
+/*
+ =======================================================================================================================
+    Function $A0 (JIO extension, BDOS function A0H): long host name of the last entry found (8.3 alias on the MSX, see
+    Find.cpp), for the programs that show the long names. ASCIIZ name (255 characters at most), read like _READ: part
+    from _ucOffset, _uiSize bytes at most (the clients read it in parts, at the 16 KB page boundaries of the buffer).
+ =======================================================================================================================
+ */
+void Server::vJIO_GET_LONG_NAME(unsigned char _ucOffset, unsigned short int _uiSize)
+{
+    PACK_PUSH
+    struct
+    {
+        unsigned char       ucError;
+        unsigned short int  uiSize;
+    } s;
+    PACK_POP
+
+    QByteArray acName;
+
+    s.ucError = DOS_ERR_OK;
+    if (m_szLastFoundPath.isEmpty())
+        s.ucError = DOS_ERR_NOFIL;
+    else
+    {
+        acName = QFileInfo(m_szLastFoundPath).fileName().toLatin1().left(255);
+        acName.append('\0');
+        acName = acName.mid(_ucOffset, _uiSize);
+    }
+
+    s.uiSize = acName.size();
+    vLog(eLogBDOSDetails, "Result: %02Xh, %d bytes %s\n", s.ucError, s.uiSize, acName.constData());
+    vBDOSAnswer(&s, sizeof(s));
+    vBDOSData(acName.constData(), s.uiSize);
 }

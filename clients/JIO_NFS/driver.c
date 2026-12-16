@@ -914,6 +914,29 @@ static void vDOS_GET_WHOLE_PATH_STRING()
 
 /*
  =======================================================================================================================
+    Function A0H (JIO extension): long host name of the last entry found (on a JIO drive, otherwise not handled:
+    .IBDOS), ASCIIZ (255 characters at most) in the 256 bytes buffer DE.
+ =======================================================================================================================
+ */
+static void vJIO_GET_LONG_NAME()
+{
+    if (g_bLastFindHandled)
+    {
+        unsigned char ucOffset = 0;
+        unsigned int  uiSize = 256;
+
+        vSendCommonHeader();
+        vJIOTransmit(&ucOffset, sizeof(ucOffset));
+        vJIOTransmit(&uiSize, sizeof(uiSize));
+
+        vReceive(&A, sizeof(A) + sizeof(HL));
+        if (HL)
+            vCallerReceive(DE, (unsigned int)HL);
+    }
+}
+
+/*
+ =======================================================================================================================
  =======================================================================================================================
  */
 static void vDOS_DELETE_FILE_OR_SUBDIRECTORY()
@@ -1853,6 +1876,7 @@ static const tdDosDispatchEntry g_aDosHandlers[] =
     { 0x5B, vDOS_PARSE_PATHNAME },
     { 0x5E, vDOS_GET_WHOLE_PATH_STRING },
     { 0x65, vDOS_GET_PREVIOUS_ERROR_CODE },
+    { JIO_GET_LONG_NAME, vJIO_GET_LONG_NAME },
     { 0, 0 }
 };
 

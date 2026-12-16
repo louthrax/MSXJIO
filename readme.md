@@ -228,6 +228,10 @@ visible on the MSX, and the other way round.
 - The drives of your MSX (e.g. its floppy drive) stay available, after the served drives.
 - Long names of the host are shown as 8.3 names on the MSX (e.g. `LongFileName.text` → `LONGFI~1.TEX`), as MSX-DOS
   only knows 8.3 names. A long name typed on the MSX is kept as is on the host.
+- Programs can show the long names (JIO extension): after `_FFIRST` / `_FNEXT`, the BDOS function **A0H** (DE = 256
+  bytes buffer) returns the long host name of the last entry found (ASCIIZ, 255 characters at most) with the MSX-DOS 2
+  ROM and JIO.COM. Without JIO, or for an entry of another drive, it returns the error `.IBDOS` (DCH), as an unknown
+  function.
 - `RAMDISK` creates the RAM disk **H:** on the server (a temporary folder, removed by a reset of the MSX).
 - **Read only** option of the server: the served drives cannot be modified (the RAM disk stays writable).
 

@@ -745,10 +745,10 @@ RFS_RWFAB:	PUSH	AF
 
 ; ---------------------------------------------------------
 ; Subroutine read or write remote file
-; Input:  A  = b0 set for read, b2 = segment type
+; Input:  A  = b0 set for read, b1 set for the long name (R_LNAME), b2 = segment type
 ;         DE = transfer address
 ;         BC = size
-;         RFS_RH = remote file handle
+;         RFS_RH = remote file handle (long name: offset in the name, RFS_DONE)
 ; Output: A  = error
 ;         BC = bytes transferred
 ; ---------------------------------------------------------
@@ -788,13 +788,19 @@ J_RW5:		PUSH	HL
 		LD	L,C
 J_RW2:		LD	(RFS_CHUNK),HL
 		LD	(RFS_BUF+1),HL
-		LD	A,(RFS_RH)
-		LD	(RFS_BUF),A
 		PUSH	DE
-		LD	A,(RFS_OP)
+		LD	HL,RFS_OP
+		LD	A,(RFS_RH)
+		LD	C,49H
+		BIT	1,(HL)
+		JR	Z,J_RW6
+		LD	A,(RFS_DONE)		; long name: offset
+		LD	C,0A1H
+J_RW6:		LD	(RFS_BUF),A
+		LD	A,(HL)
 		RRCA
-		LD	A,49H
-		SBC	A,0			; 48H = read, 49H = write
+		LD	A,C
+		SBC	A,0			; 48H = read, 49H = write, A0H = long name
 		LD	BC,3
 		CALL	RFS_CMDBUF
 		POP	DE
@@ -2667,6 +2673,19 @@ X_WPATH:	LD	A,(RFS_WPJIO)
 		OR	A
 		JP	NZ,R_WPATH
 		JP	F_WPATH
+
+; ---------------------------------------------------------
+; Function $A0 (JIO extension): long host name of the last entry found (8.3 alias on the MSX)
+; Input:  DE = pointer to 256 byte buffer
+; Output: A  = error, _IBDOS if the last entry found is not on a JIO drive
+;         buffer = ASCIIZ long name (255 characters at most)
+; ---------------------------------------------------------
+R_LNAME:	LD	A,(RFS_WPJIO)
+		OR	A
+		JP	Z,K_INVALID
+		LD	A,3			; read, long name, TPA segments
+		LD	BC,256
+		JP	RFS_RW
 
 ; Local find functions: last entry found is local
 L_FFIRST:	CALL	L_WPLOC

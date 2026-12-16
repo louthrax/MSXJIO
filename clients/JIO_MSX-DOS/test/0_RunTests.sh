@@ -77,6 +77,8 @@ prepare_files() {
     TOOL_MAP="$OUT/obj_jiotime/JIOTIME.map"
     ( cd "$TEST/fcbread" && z88dk-z80asm -b -o="$OUT/base/FCBREAD.COM" fcbread.asm && rm -f "$OUT"/base/*.o fcbread.o ) || { echo "Build of FCBREAD.COM failed"; exit 1; }
     ( cd "$TEST/p2test" && z88dk-z80asm -b -o="$OUT/base/P2TEST.COM" p2test.asm && rm -f "$OUT"/base/*.o p2test.o ) || { echo "Build of P2TEST.COM failed"; exit 1; }
+    # LNTEST.COM: not in base/ (only in the drives of the long names scenarios)
+    ( cd "$TEST/lntest" && z88dk-z80asm -b -o="$OUT/LNTEST.COM" lntest.asm && rm -f "$OUT"/*.o lntest.o ) || { echo "Build of LNTEST.COM failed"; exit 1; }
     ( cd "$TEST/fdtest" && z88dk-z80asm -b -o="$OUT/base/FDTEST.COM" fdtest.asm && rm -f "$OUT"/base/*.o fdtest.o ) || { echo "Build of FDTEST.COM failed"; exit 1; }
     ( cd "$TEST/blktest" && z88dk-z80asm -b -o="$OUT/base/BLKTEST.COM" blktest.asm && rm -f "$OUT"/base/*.o blktest.o ) || { echo "Build of BLKTEST.COM failed"; exit 1; }
     head -c 300 /dev/zero | tr '\0' 'B' > "$OUT/base/BLKTEST.DAT"
@@ -256,11 +258,23 @@ setup_longnames() { # drive directory
     mkdir -p "$1/Bombaman (2004)(TeamBomba)" "$1/BOMBAMAN_(2005)X"
     printf 'GAME FILE\r\n' > "$1/Bombaman (2004)(TeamBomba)/GAME.TXT"
     printf 'LONG NAME FILE\r\n' > "$1/LongFileName.text"
+    printf 'LONG\r\n' > "$1/AVeryLongFileNameThatDoesNotFitInTheSixtyFourBytesBufferOfWPATH.txt"
+    printf 'LONGEST\r\n' > "$1/$(printf 'Z%.0s' $(seq 251)).txt"
+    cp "$OUT/LNTEST.COM" "$1/"
 }
-LONGNAMES='MD BOMBAMAN_(2004)(TEAMBOMBA)\r\nCD BOMBAMAN_(2004)(TEAMBOMBA)\r\nCD\r\nCD \\\r\nCD BOMBAM~1\r\nTYPE GAME.TXT\r\nCD \\\r\nTYPE LONGFI~1.TEX\r\nCOPY HELLO.TXT BOMBAM~2\r\nDIR /W\r\n'
+LONGNAMES='MD BOMBAMAN_(2004)(TEAMBOMBA)\r\nCD BOMBAMAN_(2004)(TEAMBOMBA)\r\nCD\r\nCD \\\r\nCD BOMBAM~1\r\nTYPE GAME.TXT\r\nCD \\\r\nTYPE LONGFI~1.TEX\r\nCOPY HELLO.TXT BOMBAM~2\r\nDIR /W\r\nLNTEST > LN.TXT\r\n'
+# LNTEST (JIO extension, BDOS function A0H): long names of the last entries found (aliases of a file, of a directory, file
+# in an aliased directory), _WPATH (whole path, 8.3 names), names of 67 and 255 characters in a buffer across 4000H
+check_lntest() { # screens file
+    local l ok=ok
+    for l in '00 00 [LongFileName.text]' '00 00 [Bombaman (2004)(TeamBomba)]' '00 00 [GAME.TXT]' '00 [BOMBAM~1\GAME.TXT]' '00 00 43 [PATH.txt]' '00 00 FF [ZZZZ.txt]' 'LNTEST END'; do
+        has_text "$1" "$l" || ok=
+    done
+    check "long names (function A0H): file, directory, file in a directory, 67 and 255 characters across a page; _WPATH (LNTEST)" "$ok"
+}
 test_longnames() { # name rom map machine slots description
     wanted "$1" || return
-    SETUP=setup_longnames run_scenario "$1" "$2" "$3" "$4" "$5" "$LONGNAMES" "$TEST/tcl/screens.tcl" "" "" 1 "25"
+    SETUP=setup_longnames run_scenario "$1" "$2" "$3" "$4" "$5" "$LONGNAMES" "$TEST/tcl/screens.tcl" "" "" 1 "25 35"
     local d="$OUT/$1"
     begin_checks "$1"
     check "long directory created on the host" "$([ -d "$d/drive/BOMBAMAN_(2004)(TEAMBOMBA)" ] && echo ok)"
@@ -268,6 +282,7 @@ test_longnames() { # name rom map machine slots description
     check "CD and TYPE with aliases" "$(has_text "$d/screens.txt" 'GAME FILE' && has_text "$d/screens.txt" 'LONG NAME FILE' && echo ok)"
     check "COPY into an aliased directory" "$([ -f "$d/drive/BOMBAMAN_(2004)(TEAMBOMBA)/HELLO.TXT" ] && echo ok)"
     check "aliases listed" "$(grep -qi 'bombam~3' "$d/screens.txt" && has_text "$d/screens.txt" 'LONGFI~1.TEX' && echo ok)"
+    check_lntest "$d/drive/LN.TXT"
     end_checks "$1" "$6"
 }
 
@@ -561,6 +576,21 @@ test_nfs_login() { # name machine "slots" description
     end_checks "$1" "$4"
 }
 
+# JIO.COM: long names (JIO extension, BDOS function A0H) on the JIO drive D:, LNTEST run from D:
+test_nfs_lname() { # name machine "slots" description
+    wanted "$1" || return
+    rm -rf "$OUT/floppy_nfsn"; mkdir -p "$OUT/floppy_nfsn"
+    cp -p "$OUT"/base/MSXDOS2.SYS "$OUT"/base/COMMAND2.COM "$OUT"/base/JIO.COM "$OUT/floppy_nfsn/"
+    printf 'JIO +D\r\n' > "$OUT/floppy_nfsn/AUTOEXEC.BAT"
+    printf 'D:\r\nLNTEST\r\n' > "$OUT/floppy_nfsn/NFSTEST.BAT"
+    TYPE_TIME=25 TYPE_TEXT=$'NFSTEST\r' NFS=1 JIO_DRIVE=D SETUP=setup_longnames \
+        run_scenario "$1" "$R" "$RM" "$2" "$3" 'REM\r\n' "$TEST/tcl/typecmd.tcl" 720 "$OUT/floppy_nfsn" 0 "$(seq -s " " 20 5 50)"
+    local d="$OUT/$1"
+    begin_checks "$1"
+    check_lntest "$d/screens.txt"
+    end_checks "$1" "$4"
+}
+
 # JIO.COM on MSX-DOS 1 (no mapper support routines: driver segment found with the mapper I/O ports, stub below
 # MSXDOS.SYS, BDOS jump and warm boot set to it): boot from the floppy A: (MSX-DOS 1 of the internal disk ROM),
 # NFSTEST.BAT typed at the prompt once COMMAND.COM is reloaded
@@ -833,6 +863,7 @@ test_nfs_login nfs_login    Philips_NMS_8255  "-ext msxdos2"           "NMS 8255
 test_nfs       nfs_turbor   Panasonic_FS-A1ST ""                       "turbo R, JIO.COM (JIO_NFS) on the internal MSX-DOS 2, drive D:"
 test_nfs       nfs_cart     Philips_NMS_8255  "-ext msxdos2"           "NMS 8255, JIO.COM with the JIO cartridge option (JIO C30 +D, port not emulated)" C30 'JIO cartridge, port 30H'
 test_nfs       nfs_joy1     Philips_NMS_8255  "-ext msxdos2"           "NMS 8255, JIO.COM on joystick port 1 (JIO J1 +D, serial line intercepted)" J1 'joystick port 1'
+test_nfs_lname nfs_lname    Philips_NMS_8255  "-ext msxdos2"           "NMS 8255, JIO.COM: long names of the aliases (BDOS function A0H, JIO extension)"
 test_nfs_dos1  nfs_dos1     Philips_VG_8235   "-ext ram1mb"            "VG-8235 + 1 MB mapper, JIO.COM on MSX-DOS 1 (internal disk ROM)"
 
 test_sri       sri_vg8235     "$R" "$RM" Philips_VG_8235  "-carta $R -extb ram1mb" "VG-8235 + 1 MB mapper, SofaRunIt launches a MSX-DOS 1 disk image from the JIO drive"

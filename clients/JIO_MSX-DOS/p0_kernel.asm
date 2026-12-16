@@ -411,6 +411,9 @@ C0278:		PUSH	HL
 		LD	A,C
 		CP	71H
 		JR	C,J0289
+		CP	0A0H			; JIO: function A0H at 71H in the table
+		LD	C,71H
+		JR	Z,J0289
 		LD	C,9
 J0289:		EX	AF,AF'
 		LD	B,00H
@@ -467,7 +470,7 @@ I02A2:		DEFW	F_TERM0,F_CONIN,F_CONOUT,F_AUXIN	; 0
 		DEFW	K_INVALID,F_ERROR,F_EXPLAIN,K_INVALID	; 64
 		DEFW	R_RAMD,F_BUFFER,F_ASSIGN,F_GENV		; 68
 		DEFW	F_SENV,F_FENV,F_DSKCHK,F_DOSVER		; 6C
-		DEFW	F_REDIR					; 70
+		DEFW	F_REDIR,R_LNAME				; 70 (71 = function A0H, JIO)
 
 ; ---------------------------------------------------------
 ; *** Functions: 01-08,0A,0B ***

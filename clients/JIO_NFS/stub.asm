@@ -92,7 +92,7 @@ IF Dpb <> STUB_DPB
 ENDIF
 
 ; BDOS functions handled by the driver (bit n = function n, functions 00H to 7FH), same as g_aDosHandlers of
-; driver.c. The functions 80H to FFH are never handled.
+; driver.c. The functions 80H to FFH are never handled, except A0H (JIO extension: long name).
 Functions:
 		defb	00h,0C0h,0FFh,3Fh,0CEh,01h,00h,00h
 		defb	7Fh,0E7h,7Fh,4Eh,20h,00h,00h,00h
@@ -110,6 +110,9 @@ Hook:
 		push	af
 		push	bc
 		ld	a,c
+		cp	0A0h
+		scf
+		jr	z,Hook_Test		; function A0H: handled (carry)
 		cp	80h
 		jr	nc,Hook_Test		; functions 80H to FFH: not handled (no carry)
 		rrca
