@@ -32,6 +32,11 @@ The system is divided into two parts:
   Serves host folders as drives on an MSX that already runs MSX-DOS 2 or Nextor (from another cartridge), without the
   JIO ROM.
 
+  - **JIO-ROM.COM**, **JIO-ROM.CAS**, **JIO-CAS.CAS**  
+  Start MSX-DOS 2 with the JIO MSX-DOS 2 ROM loaded in RAM, without the JIO ROM: from MSX-DOS 1 (e.g. booted from the
+  floppy drive), or from tape on an MSX without disk drive (see
+  [JIO-ROM.COM](#jio-romcom-msx-dos-2-on-an-msx-dos-1-computer-without-the-jio-rom)).
+
   - **JIOTIME.COM**  
   Sets the date and time of the MSX from the host.
 
@@ -174,6 +179,11 @@ port 1, until the server answers. The line found is shown (the ROMs don't show j
 - The cartridge's serial line still works when its ROM is disabled (ROMDIS switch): JIO.COM and JIOTIME.COM can use
   it while the MSX boots from another device.
 
+**Tape player and JIO:** with JIO on a joystick port, the MSX reads the serial line in the PSG register that also holds
+the cassette input. As long as the PLAY (or REC) key of the tape player is down, even with the tape stopped by the MSX
+(motor control), the cassette input gets noise that makes the communication with the server unstable (depending on the
+player model): press STOP on the player (or unplug the cassette cable) while JIO is used.
+
 ## Which ROM to use
 
 | ROM | Size | For |
@@ -189,7 +199,7 @@ Flash the ROM to the JIO cartridge, a MegaFlashROM or a Carnivore2, or burn it t
 ## Usage instructions for the MSX-DOS clients
 
 1. Connect your MSX to your PC using a USB serial cable or Bluetooth adapter.
-1. Launch **JIOServer**, choose what to serve (a disk image, or directories, see below).
+1. Launch **JIOServer**, choose what to serve (a disk image and/or directories, see below).
 1. Select USB or Bluetooth mode using the <img src="./server/icons/Bluetooth.svg" width="20"/> or  <img src="./server/icons/USB.svg" width="20"/> button
 1. Select the communication device to use (ttyUSB0 or DSD TECH HC-05 for example)
 1. Click the <img src="./server/icons/disconnected.svg" width="20"/> button.
@@ -197,7 +207,11 @@ Flash the ROM to the JIO cartridge, a MegaFlashROM or a Carnivore2, or burn it t
 1. You should see an <span style="color:green">Info✓ </span> appear in the server log and the LED blink.
 1. The MSX should now access the image or the directories.
 
-The choice between disk image and directories is read by the ROM when the MSX starts: reset the MSX after changing it.
+The server serves the disk image, the directories and the tape BIN (see JIO-CAS.CAS below) all together: the
+**Disk image**, **Directories** and **Tape BIN** buttons only show their settings. When a disk image and directories
+are both served, **Boot** chooses what the JIO MSX-DOS 2 ROM boots from (directories by default; the JIO MSX-DOS 1
+ROMs always use the disk image). It is read by the ROM when the MSX starts: reset the MSX after changing it. JIO.COM
+can use the directories whatever the MSX booted from.
 
 ### Serving a disk image
 
@@ -214,6 +228,17 @@ visible on the MSX, and the other way round.
 - The drives of your MSX (e.g. its floppy drive) stay available, after the served drives.
 - Long names of the host are shown as 8.3 names on the MSX (e.g. `LongFileName.text` → `LONGFI~1.TEX`), as MSX-DOS
   only knows 8.3 names. A long name typed on the MSX is kept as is on the host.
+- Programs can show the long names (JIO extension): after `_FFIRST` / `_FNEXT`, the BDOS function **A0H** (DE = 256
+  bytes buffer) returns the long host name of the last entry found (ASCIIZ, 255 characters at most) with the MSX-DOS 2
+  ROM and JIO.COM. Without JIO, or for an entry of another drive, it returns the error `.IBDOS` (DCH), as an unknown
+  function.
+- `_FNEXT` can also move by several entries, forward or backward (JIO extension): the signed word at FIB+27 gives the
+  number of entries (0 = next entry, as usual; -1 = previous entry). It is cleared by every `_FFIRST` / `_FNEXT`.
+  Past the first or the last entry, `_FNEXT` returns `.NOFIL` and the FIB is unchanged. Lets a program show a page of
+  a big directory without reading all the entries before it. Available with the function A0H.
+- `_FFIRST` also gives the number of entries of the directory from the entry found to the last one, whatever their
+  names, with the search attributes (JIO extension: word at FIB+29, 32767 at most). With `*.*`: the number of entries;
+  with a name: its position (number of entries − this number).
 - `RAMDISK` creates the RAM disk **H:** on the server (a temporary folder, removed by a reset of the MSX).
 - **Read only** option of the server: the served drives cannot be modified (the RAM disk stays writable).
 
@@ -232,11 +257,60 @@ JIO          ; help
 
 Put `JIO +` in your `AUTOEXEC.BAT` to install it at each boot.
 
+### JIO-ROM.COM: MSX-DOS 2 on an MSX-DOS 1 computer, without the JIO ROM
+
+On an MSX2 that boots MSX-DOS 1 (e.g. from its internal floppy drive), JIO-ROM.COM starts MSX-DOS 2 with the JIO
+MSX-DOS 2 ROM, loaded in RAM: no cartridge needed. The MSX is not reset: the ROM is copied to the memory mapper, then
+MSX-DOS 2 starts as if the ROM was in a slot.
+
+- Run `JIO-ROM` from MSX-DOS 1 (or put it in the `AUTOEXEC.BAT` of your MSX-DOS 1 floppy).
+- The server serves directories as with the ROM: put `MSXDOS2.SYS` and `COMMAND2.COM` in the folder served as **A:**.
+  The drives of the MSX (e.g. its floppy drive) come after the served drives. Disk images work too (MSX-DOS 2 boot).
+- Needs a memory mapper of at least 128 KB in the RAM slot of pages 1 to 3 (e.g. Philips VG-8235, NMS 8255). The
+  ROM uses its top 16 KB segment: MSX-DOS 2 shows 112 KB on a 128 KB MSX.
+- A reset of the MSX comes back to MSX-DOS 1: put `JIO-ROM` in its `AUTOEXEC.BAT` to start MSX-DOS 2 again.
+- Only the disk ROMs of the MSX are initialized again: an extension that set hooks at boot (other than a disk
+  interface) does not set them again.
+- The ROM loaded in RAM has no MSX-DOS 1 kernel entries: a disk image that boots MSX-DOS 1 (`MSXDOS.SYS`) does not
+  boot with it (SofaRunIt can launch it from MSX-DOS 2).
+- The ROM loaded in RAM has no slot of its own: the disk interface table of the BIOS (`DRVTBL`) gives the RAM slot for
+  it. A program that calls the disk ROM itself through the BIOS (`CALSLT` to `DSKIO` at 4010H, for instance, with the
+  slot read in `DRVTBL`) runs whatever is in the memory mapper at that time instead, and crashes or hangs. Example:
+  Maniac Mansion MSX (`MMANSION.COM`) reads the boot sector of each disk interface this way. Such programs need the
+  JIO ROM in a cartridge, or JIO.COM on an MSX-DOS 2 in ROM. Programs that use MSX-DOS (BDOS) work.
+- The ROM takes one 16 KB segment more than MSX-DOS 2 in ROM: a program that needs nearly all the memory mapper
+  can find it too small (Maniac Mansion MSX needs more than 512 KB with JIO-ROM).
+
+**JIO-ROM.CAS**, the tape version, does the same on an MSX without disk drive (or with its disk ROM disabled by holding
+SHIFT at boot): write it to a tape (or play it with a cassette interface), then in MSX BASIC press **SHIFT+F2**
+(`cload"`) then **F5** (`run` and RETURN): `CLOAD"run` loads a small BASIC file with the loader in it. Press **F5**
+(`RUN`) when the MSX shows *Ok*. The ROM is read from the tape (about 27 KB, compressed: two or three minutes) and
+checked (*Tape read error* or *Checksum error*: rewind and try again). Then press STOP on the tape player and press a
+key: MSX-DOS 2 starts (see below: the tape player disturbs JIO as long as its PLAY key is down). Same requirement: a
+memory mapper of at least 128 KB in the RAM slot of pages 2 and 3. If MSX-DOS is already there, it tells you to use
+JIO-ROM.COM.
+
+**JIO-CAS.CAS** is much faster: only a small code is on the tape (about 800 bytes), the loader and the ROM are read
+from the server, whatever it serves (disk image and/or directories): SHIFT+F2, F5, then F5 after *Ok*, press STOP on
+the tape player and a key: the loader and the ROM come in a few seconds and MSX-DOS 2 starts. It needs a server of the
+same version (older servers do not send the loader: *No answer from the JIO server*). The server sends the
+JIO-CAS.BIN built in it, or the BIN chosen with its **Tape BIN** button (e.g. another version of the ROM,
+**JIO-CAS.BIN** of `0_Builds`). No tape needed: the graphical server plays JIO-CAS_AUDIO.CAS (built in: JIO-CAS.CAS
+without the question about the tape player) on the default audio output with **Play JIO-CAS.CAS on the audio output**
+(**Tape BIN** page, about 11 s at 1200 bauds, 7 s at 2400 bauds, 5 s at 3675 bauds): connect the audio output to the
+tape input of the MSX, press SHIFT+F2 then F5, click the button, and press F5 when the MSX shows *Ok* (no hurry: the
+whole code of the tape is already loaded). **JIO-CAS_AUDIO.CAS** of `0_Builds` is the same, to play with any audio
+player (not for a tape: the tape player would disturb JIO).
+
+Both tapes start with this BASIC file `run`: the code is after the end of its program (`10 DEFUSR=...:IF USR(0) THEN
+END`), one file for CLOAD. CLOAD has no `,R`, hence `RUN`. `BLOAD"CAS:",R` no longer loads them.
+
 ### If the link is lost
 
-If the server doesn't answer within about 5 seconds (server stopped, cable unplugged, Bluetooth out of range), the
-MSX doesn't hang: the ROM shows a *Not ready* error (*Abort* gives an error to the program, *Retry* waits again), and
-JIO.COM returns a *Not ready* error to the program.
+If the server doesn't answer (server stopped, cable unplugged, Bluetooth out of range), the MSX doesn't hang: after
+about 20 seconds (time for slow servers, e.g. Android with big directories), the ROM shows a *Not ready* error
+(*Abort* gives an error to the program, *Retry* waits again); after about 5 seconds, JIO.COM returns a *Not ready*
+error to the program.
 
 On Bluetooth, the MSX automatically sends large writes in blocks, as some Bluetooth modules lose data on long
 transfers.
@@ -309,6 +383,7 @@ copies to the clipboard (and shows in the log) the command line with its current
 JIOServerCLI -i games.dsk                                 # serve a disk image
 JIOServerCLI -d A=~/MSX/boot -d C=~/MSX/work -l jio.log   # serve directories as drives A: and C:, log file
 JIOServerCLI -i hd.img -r -p /dev/ttyUSB1                 # read only, given serial port
+JIOServerCLI -i games.dsk -d A=~/MSX/boot --boot image    # both, the MSX-DOS 2 ROM boots from the image
 JIOServerCLI -d ~/MSX/boot -b 98:D3:31:FB:12:34           # Bluetooth
 JIOServerCLI --list                                       # serial ports (and the automatic choice)
 ```
@@ -317,8 +392,10 @@ JIOServerCLI --list                                       # serial ports (and th
 |---|---|
 | `-i`, `--image <file>` | serve a disk image (floppy, or hard disk with partitions) |
 | `-d`, `--drive [X=]<dir>` | serve a directory as drive X: (A to H, next free drive without `X=`), can be repeated |
+| `--boot dirs\|image` | what the JIO MSX-DOS 2 ROM boots from when a disk image and directories are both served (default: dirs) |
+| `--bin <file>` | BIN served to the tape loader JIO-CAS.CAS (default: the JIO-CAS.BIN built in) |
 | `-r`, `--read-only` | refuse all writes (the RAM disk H: stays writable) |
-| `--no-rx-crc`, `--no-tx-crc`, `--timeout`, `--slow-tx` | link options of the disk image mode (default: CRC both ways) |
+| `--no-rx-crc`, `--no-tx-crc`, `--timeout`, `--slow-tx` | link options of the disk image (default: CRC both ways) |
 | `--no-auto-retry` | the MSX does not retry the commands without answer (default: retry), disk image |
 | `-p`, `--port <port>` | serial port (`ttyUSB0`, `/dev/ttyUSB0`, `/dev/serial/by-id/...`, `COM3`) |
 | `-b`, `--bluetooth <address>` | Bluetooth device instead of a serial port (`--scan-bluetooth` lists them) |

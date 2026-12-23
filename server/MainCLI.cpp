@@ -24,6 +24,8 @@
 #include <QSocketNotifier>
 #endif
 
+#include "InterfaceBluetoothSocket.h"
+#include "InterfaceSerialPort.h"
 #include "Server.h"
 
 #define STRINGIFY2(x) #x
@@ -240,7 +242,7 @@ static QString szResolveSerialPort(const QString &_szWantedPort)
     {
         for(const QSerialPortInfo &roPort : aoPorts)
         {
-            if((roPort.portName() == _szWantedPort) || (roPort.systemLocation() == _szWantedPort))
+            if((InterfaceSerialPort::szPortID(roPort) == _szWantedPort) || (roPort.portName() == _szWantedPort) || (roPort.systemLocation() == _szWantedPort))
                 return roPort.portName();
         }
 
@@ -268,28 +270,20 @@ static void vListSerialPorts()
     const QList<QSerialPortInfo> aoPorts = QSerialPortInfo::availablePorts();
     QString szAuto = szResolveSerialPort(QString());
 
-    QStringList aszOthers;
-
     printf("Serial ports:\n");
 
     for(const QSerialPortInfo &roPort : aoPorts)
     {
         if(!roPort.hasVendorIdentifier() && roPort.description().isEmpty())
-        {
-            aszOthers += roPort.portName();     // built-in ports (ttyS...)
-            continue;
-        }
+            continue;   // unidentified ports (built-in ttyS...): not listed, can still be given with -p
 
-        printf("  %-12s %s%s%s",
+        printf("  %-12s \"%s\"%s",
                qPrintable(roPort.portName()),
-               qPrintable(roPort.description()),
-               roPort.manufacturer().isEmpty() ? "" : qPrintable(" (" + roPort.manufacturer() + ")"),
+               qPrintable(InterfaceSerialPort::szPortID(roPort)),
                roPort.hasVendorIdentifier() ? qPrintable(QString::asprintf(" [%04X:%04X]", roPort.vendorIdentifier(), roPort.productIdentifier())) : "");
         printf("%s\n", roPort.portName() == szAuto ? "  <- automatic choice" : "");
     }
 
-    if(!aszOthers.isEmpty())
-        printf("  other ports: %s\n", qPrintable(aszOthers.join(' ')));
     if(szAuto.isEmpty())
         printf("No USB serial adapter (automatic choice).\n");
 }
@@ -309,38 +303,45 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName("JIOServerCLI");
     QCoreApplication::setApplicationVersion(STRINGIFY(BUILD_VERSION));
 
+    vInstallNFSFileEngine();
+
     QCommandLineParser oParser;
 
     oParser.setApplicationDescription(
-        "JIO server, command line version: serves a disk image, or host directories as drives A: to H:, to an MSX "
-        "connected by a JIO serial (USB) or Bluetooth link.\n"
+        "JIO server, command line version: serves a disk image and/or host directories as drives A: to H:, to an MSX "
+        "connected by a JIO serial (USB) or Bluetooth link, and the BIN of the tape loader JIO-CAS.CAS.\n"
+        "With both, the JIO MSX-DOS 2 ROM boots from the directories (--boot image: from the disk image).\n"
         "The connection is automatic (first USB serial adapter if no port is given) and is attempted again when the "
         "device is not present or disconnected. Stop with Ctrl+C.\n\n"
         "Examples:\n"
         "  JIOServerCLI -i games.dsk\n"
         "  JIOServerCLI -d A=~/MSX/boot -d C=~/MSX/work -l jio.log\n"
-        "  JIOServerCLI -i hd.img -r -p /dev/ttyUSB1");
+        "  JIOServerCLI -i hd.img -r -p /dev/ttyUSB1\n"
+        "  JIOServerCLI -i hd.img -p \"FTDI USB Serial Converter FTB6SPL3\"\n"
+        "  JIOServerCLI -i games.dsk -d A=~/MSX/boot --boot image");
     oParser.addHelpOption();
     oParser.addVersionOption();
 
     QCommandLineOption oImageOption({"i", "image"}, "Serve the disk image <file> (floppy, or hard disk with partitions).", "file");
     QCommandLineOption oDriveOption({"d", "drive"}, "Serve the directory <dir> as drive X: (A to H). Without X=, the next free drive from A:. Can be repeated.", "[X=]dir");
-    QCommandLineOption oReadOnlyOption({"r", "read-only"}, "Refuse all writes (disk image, or served directories; the RAM disk H: stays writable).");
+    QCommandLineOption oBootOption("boot", "What the JIO MSX-DOS 2 ROM boots from when both are served: dirs (default) or image.", "dirs|image");
+    QCommandLineOption oBinOption("bin", "BIN served to the tape loader JIO-CAS.CAS (default: the BIN built in).", "file");
+    QCommandLineOption oReadOnlyOption({"r", "read-only"}, "Refuse all writes (disk image and served directories; the RAM disk H: stays writable).");
     QCommandLineOption oNoRxCRCOption("no-rx-crc", "Disk image: no CRC check of the data received by the MSX.");
     QCommandLineOption oNoTxCRCOption("no-tx-crc", "Disk image: no CRC of the data sent by the MSX.");
     QCommandLineOption oNoAutoRetryOption("no-auto-retry", "The MSX does not retry the commands automatically (disk image).");
     QCommandLineOption oTimeoutOption("timeout", "Disk image: the MSX aborts a command after a time-out.");
     QCommandLineOption oSlowTxOption("slow-tx", "Disk image: slow transmission from the MSX.");
-    QCommandLineOption oPortOption({"p", "port"}, "Serial port to use (e.g. ttyUSB0, /dev/ttyUSB0, COM3). Default: first USB serial adapter (FTDI first).", "port");
+    QCommandLineOption oPortOption({"p", "port"}, "Serial port to use: name of the adapter between quotes as --list shows it (does not change from one boot to the next), or port (e.g. ttyUSB0, /dev/ttyUSB0, COM3). Default: first USB serial adapter (FTDI first).", "port");
     QCommandLineOption oBluetoothOption({"b", "bluetooth"}, "Connect by Bluetooth to the device <address> instead of a serial port.", "address");
     QCommandLineOption oListOption("list", "List the serial ports and exit.");
-    QCommandLineOption oScanOption("scan-bluetooth", "Search the Bluetooth devices, list them and exit.");
+    QCommandLineOption oScanOption("scan-bluetooth", "Search the Bluetooth serial modules (HC-05, HC-06...), list them and exit.");
     QCommandLineOption oLogOption({"l", "log"}, "Also write the log to <file> (appended).", "file");
     QCommandLineOption oQuietOption({"q", "quiet"}, "No log on the console.");
     QCommandLineOption oBriefOption("brief", "No details of the BDOS functions in the log.");
     QCommandLineOption oNoColorOption("no-color", "No colours on the console.");
 
-    oParser.addOptions({ oImageOption, oDriveOption, oReadOnlyOption, oNoRxCRCOption, oNoTxCRCOption, oNoAutoRetryOption,
+    oParser.addOptions({ oImageOption, oDriveOption, oBootOption, oBinOption, oReadOnlyOption, oNoRxCRCOption, oNoTxCRCOption, oNoAutoRetryOption,
                          oTimeoutOption, oSlowTxOption, oPortOption, oBluetoothOption, oListOption, oScanOption,
                          oLogOption, oQuietOption, oBriefOption, oNoColorOption });
     oParser.process(oApplication);
@@ -354,13 +355,29 @@ int main(int argc, char *argv[])
     if(oParser.isSet(oScanOption))
     {
         QBluetoothDeviceDiscoveryAgent oAgent;
+        QSet<QString>                  aszShown, aszHidden;
 
-        QObject::connect(&oAgent, &QBluetoothDeviceDiscoveryAgent::deviceDiscovered, [](const QBluetoothDeviceInfo &_roInfo)
+        QObject::connect(&oAgent, &QBluetoothDeviceDiscoveryAgent::deviceDiscovered, [&aszShown, &aszHidden](const QBluetoothDeviceInfo &_roInfo)
         {
-            printf("  %s  %s\n", qPrintable(_roInfo.address().toString()), qPrintable(_roInfo.name()));
+            QString szAddress = _roInfo.address().toString();
+
+            if(!InterfaceBluetoothSocket::bCompatible(_roInfo))
+            {
+                aszHidden += szAddress;
+                return;
+            }
+            if(aszShown.contains(szAddress)) return;
+            aszShown += szAddress;
+            printf("  %s  %s\n", qPrintable(szAddress), qPrintable(_roInfo.name()));
             fflush(stdout);
         });
-        QObject::connect(&oAgent, &QBluetoothDeviceDiscoveryAgent::finished, &oApplication, &QCoreApplication::quit);
+        QObject::connect(&oAgent, &QBluetoothDeviceDiscoveryAgent::finished, [&aszShown, &aszHidden, &oApplication]()
+        {
+            aszHidden -= aszShown;
+            if(!aszHidden.isEmpty())
+                printf("%d other devices not listed (not Bluetooth serial modules: phones, computers, audio, without name...)\n", int(aszHidden.size()));
+            oApplication.quit();
+        });
         QObject::connect(&oAgent, &QBluetoothDeviceDiscoveryAgent::errorOccurred, [&oAgent, &oApplication]()
         {
             fprintf(stderr, "Bluetooth error: %s\n", qPrintable(oAgent.errorString()));
@@ -376,10 +393,27 @@ int main(int argc, char *argv[])
     QStringList aszDrives = oParser.values(oDriveOption);
     QString aszDrivePaths[8];
 
-    if(szImage.isEmpty() == aszDrives.isEmpty())
+    if(szImage.isEmpty() && aszDrives.isEmpty())
     {
-        fprintf(stderr, "%s\n", szImage.isEmpty() ? "Nothing to serve: give a disk image (-i) or directories (-d)." : "Give a disk image (-i) or directories (-d), not both.");
+        fprintf(stderr, "Nothing to serve: give a disk image (-i) and/or directories (-d).\n");
         fprintf(stderr, "Use --help for the options.\n");
+        return 2;
+    }
+
+    QString szBoot = oParser.value(oBootOption).toLower();
+
+    if(!szBoot.isEmpty() && (szBoot != "dirs") && (szBoot != "image"))
+    {
+        fprintf(stderr, "--boot: dirs or image.\n");
+        return 2;
+    }
+
+    QString szBin = oParser.value(oBinOption);
+
+    if(szBin.startsWith("~/")) szBin = QDir::homePath() + szBin.mid(1);
+    if(!szBin.isEmpty() && !QFileInfo(szBin).isFile())
+    {
+        fprintf(stderr, "BIN not found: %s\n", qPrintable(szBin));
         return 2;
     }
 
@@ -400,6 +434,7 @@ int main(int argc, char *argv[])
         }
 
         if(szPath.startsWith("~/")) szPath = QDir::homePath() + szPath.mid(1);
+        szPath = szNFSPathFromURL(szPath);
 
         if(iDrive < 0)
         {
@@ -422,6 +457,7 @@ int main(int argc, char *argv[])
     if(!szImage.isEmpty())
     {
         if(szImage.startsWith("~/")) szImage = QDir::homePath() + szImage.mid(1);
+        szImage = szNFSPathFromURL(szImage);
         if(!QFileInfo(szImage).isFile())
         {
             fprintf(stderr, "Disk image not found: %s\n", qPrintable(szImage));
@@ -464,9 +500,12 @@ int main(int argc, char *argv[])
     poServer->m_bSlowTx = oParser.isSet(oSlowTxOption);
     poServer->m_bReadOnly = oParser.isSet(oReadOnlyOption);
 
+    poServer->vSetPreferredBoot(szBoot == "image" ? eBootDiskImage : eBootDirectories);
+    poServer->vSetBinPath(szBin.isEmpty() ? QString() : QFileInfo(szBin).absoluteFilePath());
+    for(int i = 0; i < 8; i++)
+        poServer->vSetDrivePath(i, aszDrivePaths[i]);
     if(!szImage.isEmpty())
     {
-        poServer->vSetServeMode(eServeDiskImage);
         if(!poServer->bInsertMedia(szImage))
         {
             goLogger.vFlush();
@@ -475,12 +514,8 @@ int main(int argc, char *argv[])
         }
     }
     else
-    {
-        for(int i = 0; i < 8; i++)
-            poServer->vSetDrivePath(i, aszDrivePaths[i]);
-        poServer->vSetServeMode(eServeDirectories);
         goLogger.vAdd(eLogInfo, "Serving directories\n" + poServer->szGetServerInfo() + "\n", false);
-    }
+    goLogger.vAdd(eLogInfo, QString("BIN of JIO-CAS.CAS: %1\n").arg(szBin.isEmpty() ? QString("built in") : szBin), false);
 
     // connection, attempted again until the device is present
     poServer->vSetRetryAlways(true);
@@ -522,9 +557,9 @@ int main(int argc, char *argv[])
     int iResult = oApplication.exec();
 
     poServer->vDisconnect();
-    goLogger.vAdd(eLogInfo, QString::asprintf("Stopped: %llu bytes received, %llu bytes transmitted, %llu reception errors, %llu transmission errors\n",
-                                              (unsigned long long) poServer->uiBytesReceived(), (unsigned long long) poServer->uiBytesTransmitted(),
-                                              (unsigned long long) poServer->uiReceiveErrors(), (unsigned long long) poServer->uiTransmitErrors()), false);
+    goLogger.vAdd(eLogInfo, QString("Stopped: %1 bytes received, %2 bytes transmitted, %3 reception errors, %4 transmission errors\n")
+                                .arg(szGroupedNumber(poServer->uiBytesReceived()), szGroupedNumber(poServer->uiBytesTransmitted()),
+                                     szGroupedNumber(poServer->uiReceiveErrors()), szGroupedNumber(poServer->uiTransmitErrors())), false);
     delete poServer;
     goLogger.vFlush();
 

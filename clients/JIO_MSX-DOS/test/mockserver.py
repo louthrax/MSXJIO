@@ -8,8 +8,18 @@ and receives for 'R': status byte (1 = data follows, 0 = time-out) + data.
 
 _RAMD creates the RAM disk H: in a temporary directory (destroyed at RESET, removed at exit).
 
-MOCK_IMAGE (environment): disk image mode, the disk image (no partitions) is served with the
-COMMAND_DRIVE_* commands (sectors, CRC checked both ways) and no drive is served by COMMAND_BDOS.
+MOCK_IMAGE (environment): the disk image (no partitions) is served with the COMMAND_DRIVE_* commands (sectors, CRC
+checked both ways), and no drive is served by COMMAND_BDOS unless MOCK_BOTH is set.
+
+MOCK_BOTH (environment): with MOCK_IMAGE, the directory is served too (as the C++ server, which serves both).
+
+MOCK_BOOT (environment): preferred boot of the server, "image" or "dirs" (default): _LOGIN, asked by the JIO MSX-DOS 2
+ROM at its startup, answers 0 (boot from the disk image) if "image" and a disk image is served. LOGIN_NFS (1EH,
+JIO.COM) always answers the drives served.
+
+MOCK_BIN (environment): BIN served to the tape loader JIO-CAS.CAS (COMMAND_BIN), none if not set.
+MOCK_LOADER (environment): JIO-CAS.BIN whose end (after 32 KB and 4 bytes) is the loader of JIO-CAS.CAS, sent to the code
+on the tape (COMMAND_LOADER), none if not set.
 
 MOCK_DRIVE (environment): drive letter of the served directory (default A).
 
@@ -28,9 +38,12 @@ import os, re, socket, struct, sys, shutil, datetime, tempfile, atexit, signal
 
 # served drive (MOCK_DRIVE environment: drive letter, default A:)
 ROOTS = {ord(os.environ.get('MOCK_DRIVE', 'A').upper()) - 65: sys.argv[1]}
-IMAGE = os.environ.get('MOCK_IMAGE')  # disk image mode
-if IMAGE:
+IMAGE = os.environ.get('MOCK_IMAGE')  # disk image served
+if IMAGE and not os.environ.get('MOCK_BOTH'):
     ROOTS.clear()
+BOOT_IMAGE = bool(IMAGE) and os.environ.get('MOCK_BOOT', 'dirs') == 'image'
+BIN = os.environ.get('MOCK_BIN')
+LOADER = os.environ.get('MOCK_LOADER')
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 9876
 LOG = open(sys.argv[3] if len(sys.argv) > 3 else '/dev/stdout', 'w', buffering=1)
 RAM = 7                           # RAM disk drive (H:)
@@ -43,6 +56,7 @@ assert struct.calcsize(FIBFMT) == 50
 E_OK, E_IDRV, E_NOFIL, E_NODIR, E_DUPF, E_DIRNE = 0, 0xDB, 0xD7, 0xD6, 0xD3, 0xD0
 E_DIRX, E_FILEX, E_IHAND = 0xCC, 0xCB, 0xC3
 E_FILRO = 0xD1
+E_ELONG = 0xBF
 E_DKFUL, E_RAMDX, E_NORAM = 0xD4, 0xBC, 0xDE
 E_WPROT = 0xF8
 READONLY = bool(os.environ.get('MOCK_READONLY'))
@@ -56,6 +70,8 @@ FLAG_RX_CRC, FLAG_TX_CRC = 1, 2
 CMD_READ, CMD_WRITE, CMD_INFO, CMD_CHANGED = 16, 17, 18, 19
 CMD_DATE_TIME = 23
 CMD_LOG = 24
+CMD_BIN = 25
+CMD_LOADER = 26
 REPORTS = {1: 'write protected', 3: 'drive not ready', 5: 'CRC error', 11: 'write fault'}
 
 
@@ -225,6 +241,7 @@ class Server:
         self.next_find = 0
         self.cur = 0
         self.wpath = ''
+        self.lastfound = ''             # host path of the last entry found (function A0H)
         self.ram_destroy()
 
     def ram_destroy(self):
@@ -338,21 +355,29 @@ class Server:
             dirs = ['.', '..'] + dirs
         return dirs + files
 
-    def search(self, directory, root, mask, attrs, after=None):
+    def search(self, directory, root, mask, attrs, after=None, step=1):
+        # step (_FNEXT, JIO extension): entries to move by from after, matching ones only (< 0: backward)
         rx = mask_regex(mask)
         ents = self.entries(directory, root)
         dnames = dos_names(directory)
-        start = 0
+        pos = -1
         if after is not None:
             names = [e.lower() for e in ents]
-            start = names.index(after.lower()) + 1 if after.lower() in names else len(ents)
-        for n in ents[start:]:
+            if after.lower() not in names:
+                return None
+            pos = names.index(after.lower())
+        order = range(pos + 1, len(ents)) if step > 0 else range(pos - 1, -1, -1)
+        count = abs(step)
+        for i in order:
+            n = ents[i]
             p = os.path.join(directory, n)
             if not rx.match(dnames.get(n, n)):
                 continue
             if os.path.isdir(p) and not (attrs & 0x10):
                 continue
-            return p
+            count -= 1
+            if not count:
+                return p
         return None
 
     def set_find(self, p, d, fid, mask, attrs):
@@ -362,6 +387,7 @@ class Server:
         self.finds[fid] = p
         dr = self.rel(d, os.path.dirname(p))
         self.wpath = (dr + '\\' if dr else '') + dos_name(p)
+        self.lastfound = p
         return self.fib(p, d, fid, mask, attrs)
 
     @staticmethod
@@ -419,9 +445,11 @@ class Server:
             LOG.write('RESET\n')
             self.reset()
             return []
-        if func == 0x18:
+        if func in (0x18, 0x1E):
             m = sum(1 << d for d in range(8) if self.served(d))
-            LOG.write('LOGIN %02X\n' % m)
+            if func == 0x18 and BOOT_IMAGE:
+                m = 0                       # preferred boot: disk image
+            LOG.write('%s %02X\n' % ('LOGIN' if func == 0x18 else 'LOGIN_NFS', m))
             return [bytes([m])]
         if func == 0x0E:
             d = r.byte()
@@ -456,6 +484,13 @@ class Server:
                 elif e == E_OK:
                     p = self.search(directory, ROOTS[d], item, attrs)
                     out = self.set_find(p, d, 0, item.upper().encode()[:12], attrs) if p else self.empty_fib(E_NOFIL)
+                    if p:
+                        # entries from this one to the last one, any name (JIO extension, FIB bytes 29-30)
+                        ents = self.entries(directory, ROOTS[d])
+                        names = [e.lower() for e in ents]
+                        rest = ents[names.index(os.path.basename(p).lower()):]
+                        n = min(32767, sum(1 for e in rest if attrs & 0x10 or not os.path.isdir(os.path.join(directory, e))))
+                        out[8] = out[8][:3] + struct.pack('<H', n) + out[8][5:]
                 else:
                     out = self.empty_fib(e)
             else:
@@ -493,15 +528,17 @@ class Server:
             d = fib[7] - 1 if fib[7] else self.cur
             cur = self.finds.get(fib[9])
             p = None
+            step = struct.unpack('<h', fib[8][1:3])[0] or 1     # FIB bytes 27-28 (JIO extension), 0 = next entry
             if cur is not None:
-                p = self.search(os.path.dirname(cur), ROOTS[d], fib[10].split(b'\0')[0].decode('latin1'), fib[8][0], os.path.basename(cur))
+                p = self.search(os.path.dirname(cur), ROOTS[d], fib[10].split(b'\0')[0].decode('latin1'), fib[8][0], os.path.basename(cur), step)
             if p:
                 out = self.set_find(p, d, fib[9], fib[10], fib[8][0])
             else:
-                # the FIB still refers to the last entry found (can still be opened)
+                # the FIB still refers to the last entry found (can still be opened), step cleared
                 out = fib
+                out[8] = fib[8][:1] + b'\0\0' + fib[8][3:]
                 out[11] = E_NOFIL
-            LOG.write('FNEXT -> %r %02X\n' % (out[1], out[11]))
+            LOG.write('FNEXT%s -> %r %02X\n' % (' %+d' % step if step != 1 else '', out[1], out[11]))
             return [struct.pack(FIBFMT, *out)]
         if func in (0x43, 0x44):
             path, fib = r.path_or_fib()
@@ -720,6 +757,16 @@ class Server:
             pos = s.rfind(b'\\') + 1
             LOG.write('WPATH -> %r\n' % s)
             return [bytes([0, pos, len(s)]), s]
+        if func == 0xA0:
+            # JIO extension (BDOS function A0H): long host name of the last entry found (ASCIIZ, 255 characters at
+            # most), read like _READ: offset, size
+            o, n = r.byte(), r.word()
+            if self.lastfound:
+                e, s = E_OK, (os.path.basename(self.lastfound).encode('latin1', 'replace')[:255] + b'\0')[o:o + n]
+            else:
+                e, s = E_NOFIL, b''
+            LOG.write('LNAME %d %d -> %02X %r\n' % (o, n, e, s))
+            return [struct.pack('<BH', e, len(s))] + ([s] if s else [])
         LOG.write('*** unsupported function %02X\n' % func)
         return []
 
@@ -773,6 +820,19 @@ def main():
                             info = b'\r\nMock server: directories\r\n'
                             data = (bytes([(8 if retry else 0) | (32 if blocks else 0), 0, 0]) + info + b'\0' * 512)[:512]
                             out = [data] + ([struct.pack('<H', crc16(data))] if flags & FLAG_RX_CRC else [])
+                        elif cmd == CMD_BIN:
+                            offset, size = struct.unpack('<HH', r.take(4))
+                            LOG.write('BIN %d at %d\n' % (size, offset))
+                            if BIN and os.path.isfile(BIN):
+                                data = open(BIN, 'rb').read()[offset:offset + size]
+                                out = [struct.pack('<BH', E_OK, len(data))] + ([data] if data else [])
+                            else:
+                                LOG.write('BIN not found\n')
+                                out = [struct.pack('<BH', E_NOFIL, 0)]
+                        elif cmd == CMD_LOADER:
+                            data = open(LOADER, 'rb').read()[32768 + 4:] if LOADER and os.path.isfile(LOADER) else b''
+                            LOG.write('LOADER %d\n' % len(data))
+                            out = [struct.pack('<BH', E_OK if data else E_NOFIL, len(data))] + ([data] if data else [])
                         elif cmd == CMD_LOG:
                             LOG.write('MSX: %s\n' % r.string())
                             out = []

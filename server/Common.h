@@ -1,6 +1,9 @@
 #ifndef Common_h
 #define Common_h
 
+#include <QLocale>
+#include <QString>
+
 typedef enum {
     eLogInfo,
     eLogWarning,
@@ -26,5 +29,14 @@ typedef enum {
     #define LOG_WIDGET_FONT_SIZE        9
     #define NAMES_LIST_WIDGET_FONT_SIZE 13
 #endif
+
+// Number with thousands separators, also with the C locale (which omits them by default)
+inline QString szGroupedNumber(quint64 _uiValue)
+{
+    QLocale oLocale;
+
+    oLocale.setNumberOptions(oLocale.numberOptions() & ~QLocale::OmitGroupSeparator);
+    return oLocale.toString(_uiValue);
+}
 
 #endif

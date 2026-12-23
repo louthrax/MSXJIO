@@ -1,0 +1,11 @@
+JIOServer_<version>_Android.apk - JIOServer for Android
+
+Graphical server: serves a floppy or hard disk image and/or directories of the host as drives (A: to H:) to the
+JIO clients of the MSX, through a USB serial adapter (USB to TTL UART, e.g. FTDI FT232RL) or a Bluetooth serial module,
+at 115200 bauds. Also serves JIO-CAS.BIN to the tape loader JIO-CAS.CAS, and can play JIO-CAS.CAS on the audio output.
+Tooltips on each control of the window.
+
+APK for Android (arm64-v8a), to install on the phone (installation of unknown applications allowed). It asks for:
+- All files access: to serve disk images and directories from the storage of the phone;
+- notifications: while connected to the MSX, it keeps running in the background or when the phone is locked
+  (if the communication still stops when locked, set its battery usage to Unrestricted).

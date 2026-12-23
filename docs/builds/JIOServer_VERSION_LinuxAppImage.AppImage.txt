@@ -1,0 +1,9 @@
+JIOServer_<version>_LinuxAppImage.AppImage - JIOServer for Linux x86_64 (AppImage)
+
+Graphical server: serves a floppy or hard disk image and/or directories of the host as drives (A: to H:) to the
+JIO clients of the MSX, through a USB serial adapter (USB to TTL UART, e.g. FTDI FT232RL) or a Bluetooth serial module,
+at 115200 bauds. Also serves JIO-CAS.BIN to the tape loader JIO-CAS.CAS, and can play JIO-CAS.CAS on the audio output.
+Tooltips on each control of the window.
+
+AppImage (Qt dynamic, with its libraries): make it executable (chmod +x) and run it. Alternative to the static
+version, better integrated with the desktop.

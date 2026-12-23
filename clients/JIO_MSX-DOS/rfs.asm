@@ -358,9 +358,10 @@ J_TX17:		OUT	(C),E			; -1
 
 ; ---------------------------------------------------------
 ; Subroutine receive one answer packet, wait until received
-; No answer after 6 time-outs of J_RX1 (about 5 s at 3.58 MHz): server stopped or disconnected, or bytes of the
-; request lost on the link (the server abandons an incomplete request when the next one arrives). "Not ready" disk
-; error (abort: the function returns the error, retry: wait again), the request is not sent again.
+; No answer after 22 time-outs of J_RX1 (about 20 s at 3.58 MHz: slow servers, e.g. Android with big directories):
+; server stopped or disconnected, or bytes of the request lost on the link (the server abandons an incomplete request
+; when the next one arrives). "Not ready" disk error (abort: the function returns the error, retry: wait again), the
+; request is not sent again.
 ; Input:  HL = pointer to buffer
 ;         BC = size
 ; May corrupt: AF,BC,DE,HL
@@ -369,7 +370,7 @@ RFS_RX:		LD	A,B
 		OR	C
 		RET	Z
 		PUSH	IX
-J_RX2:		LD	A,6
+J_RX2:		LD	A,22
 		LD	(RFS_TRIES),A
 J_RX0:		PUSH	HL
 		PUSH	BC
@@ -744,10 +745,10 @@ RFS_RWFAB:	PUSH	AF
 
 ; ---------------------------------------------------------
 ; Subroutine read or write remote file
-; Input:  A  = b0 set for read, b2 = segment type
+; Input:  A  = b0 set for read, b1 set for the long name (R_LNAME), b2 = segment type
 ;         DE = transfer address
 ;         BC = size
-;         RFS_RH = remote file handle
+;         RFS_RH = remote file handle (long name: offset in the name, RFS_DONE)
 ; Output: A  = error
 ;         BC = bytes transferred
 ; ---------------------------------------------------------
@@ -787,13 +788,19 @@ J_RW5:		PUSH	HL
 		LD	L,C
 J_RW2:		LD	(RFS_CHUNK),HL
 		LD	(RFS_BUF+1),HL
-		LD	A,(RFS_RH)
-		LD	(RFS_BUF),A
 		PUSH	DE
-		LD	A,(RFS_OP)
+		LD	HL,RFS_OP
+		LD	A,(RFS_RH)
+		LD	C,49H
+		BIT	1,(HL)
+		JR	Z,J_RW6
+		LD	A,(RFS_DONE)		; long name: offset
+		LD	C,0A1H
+J_RW6:		LD	(RFS_BUF),A
+		LD	A,(HL)
 		RRCA
-		LD	A,49H
-		SBC	A,0			; 48H = read, 49H = write
+		LD	A,C
+		SBC	A,0			; 48H = read, 49H = write, A0H = long name
 		LD	BC,3
 		CALL	RFS_CMDBUF
 		POP	DE
@@ -2167,7 +2174,8 @@ R_SETRND:	PUSH	DE
 ; Function $26 _WRBLK
 ; Input:  DE = pointer to FCB
 ;         HL = number of records
-; Output: HL = number of records transferred
+; Output: DE = number of records transferred, A = L = 0 all done, 1 end of file or not all written (H = 0), as the
+;         original kernel (MSXDOS2.SYS returns DE in HL and L in A to the program, MSX-DOS 1 interface)
 ; ---------------------------------------------------------
 R_RDBLK:	LD	A,1
 		DEFB	0FEH			; CP n: skip next instruction
@@ -2233,22 +2241,21 @@ J_BK2:		CALL	RFS_MUL
 		INC	(IX+35)
 		JR	NZ,J_BK3
 		INC	(IX+36)
-J_BK3:		POP	HL
+J_BK3:		POP	DE			; records transferred
 		POP	AF
 		JR	NZ,J_BK4
-		LD	DE,(RFS_REQ)
-		PUSH	HL
+		LD	HL,(RFS_REQ)
 		OR	A
 		SBC	HL,DE
-		POP	HL
-		RET	Z
-J_BK4:		LD	A,1
+		JR	NZ,J_BK4		; not all transferred
+		LD	L,A			; A = HL = 0: all done
 		RET
 
 J_BK9:		POP	BC
 		POP	AF
-		LD	HL,0
-		LD	A,1
+		LD	DE,0
+J_BK4:		LD	HL,1			; A = HL = 1
+		LD	A,L
 		RET
 
 IX_33		EQU	33
@@ -2291,6 +2298,9 @@ J_GW0:		LD	DE,(DTA_AD)
 J_GW1:		CALL	F_WRITE
 J_GW2:		LD	B,H
 		LD	C,L
+		OR	A
+		JR	Z,J_GW3
+		LD	BC,0			; error (e.g. .EOF at the end of the file): nothing transferred (HL not set)
 J_GW3:		POP	IX
 		OR	A
 		RET	NZ
@@ -2663,6 +2673,19 @@ X_WPATH:	LD	A,(RFS_WPJIO)
 		OR	A
 		JP	NZ,R_WPATH
 		JP	F_WPATH
+
+; ---------------------------------------------------------
+; Function $A0 (JIO extension): long host name of the last entry found (8.3 alias on the MSX)
+; Input:  DE = pointer to 256 byte buffer
+; Output: A  = error, _IBDOS if the last entry found is not on a JIO drive
+;         buffer = ASCIIZ long name (255 characters at most)
+; ---------------------------------------------------------
+R_LNAME:	LD	A,(RFS_WPJIO)
+		OR	A
+		JP	Z,K_INVALID
+		LD	A,3			; read, long name, TPA segments
+		LD	BC,256
+		JP	RFS_RW
 
 ; Local find functions: last entry found is local
 L_FFIRST:	CALL	L_WPLOC

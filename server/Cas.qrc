@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="bin/JIO-CAS.CAS">../clients/JIO_CAS/0_Builds/JIO-CAS_AUDIO.CAS</file>
+    </qresource>
+</RCC>

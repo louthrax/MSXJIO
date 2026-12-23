@@ -13,7 +13,8 @@ No rights can be derived from this publication.
 - Commands can include an optional CRC.
 - Responses depend on the command and are typically data blocks or acknowledgments.
 - Data is transferred over a serial interface.
-- The server serves either a disk image (commands `0x10` to `0x13`) or host directories as drives A: to H: (command `0x16`), depending on the mode selected on the server. The commands of the other mode get no data: in directories mode, COMMAND DRIVE INFO reports 0 partitions and the sectors cannot be read or written; in disk image mode, no drive is served by COMMAND BDOS (_LOGIN answers `0x00`).
+- The server serves a disk image (commands `0x10` to `0x13`), host directories as drives A: to H: (command `0x16`) and the BIN of the tape loader JIO-CAS.CAS (commands `0x19` and `0x1A`), all together. COMMAND DRIVE INFO reports the partitions of the disk image (0 without image), the BDOS functions use the directories.
+- Preferred boot of the server: the JIO MSX-DOS 2 ROM chooses at its startup with _LOGIN (BDOS function `0x18`): drives served (not `0x00`) = boot from the directories, `0x00` = boot from the disk image. _LOGIN answers `0x00` when no directory is served, or when the disk image is preferred and a disk image is served. The JIO MSX-DOS 1 ROMs only use the disk image. JIO.COM asks the drives served with LOGIN (`0x1E`), whatever the preferred boot.
 
 ## Packet structure
 
@@ -154,7 +155,7 @@ The server answers with zero, one or more response packets (sync bytes `0xFF ...
 |     19 |    2 | Start cluster (always 0)                                       |
 |     21 |    4 | File size                                                      |
 |     25 |    1 | Drive (1 = A:)                                                 |
-|     26 |    6 | Reserved for the client (bit 7 of byte 30 set = device), byte 26 = search attributes |
+|     26 |    6 | Reserved for the client (bit 7 of byte 30 set = device), byte 26 = search attributes, bytes 27-28 = step of _FNEXT (signed word, 0 = 1), bytes 29-30 = entries counted by _FFIRST (word, 32767 at most) |
 |     32 |    4 | Server find entry id                                           |
 |     36 |   13 | Search mask                                                    |
 |     49 |    1 | Error code (MSX-DOS 2 error, `0x00` = no error)                |
@@ -163,11 +164,12 @@ The server answers with zero, one or more response packets (sync bytes `0xFF ...
 | Function | Name      | Parameters                                                   | Response packets                                   |
 |:---------|:----------|:-------------------------------------------------------------|:---------------------------------------------------|
 | `0x0E`   | _SELDSK   | drive (byte, 0 = A:)                                         | number of drives (byte)                            |
-| `0x18`   | _LOGIN    | none                                                         | drives served (byte, bit 0 = A:)                   |
+| `0x18`   | _LOGIN    | none                                                         | drives served (byte, bit 0 = A:), `0x00` if the server prefers to boot from its disk image (see the overview) |
 | `0x1B`   | _ALLOC    | drive (byte, 0 = current, 1 = A:)                            | sectors per cluster (byte, 0 = invalid drive), total clusters (word), free clusters (word) |
 | `0x1D`   | RESET     | none                                                         | none (all files closed, current directories reset) |
-| `0x40`   | _FFIRST   | path, [file name (string) if path is a FIB], attributes (byte) | FIB                                              |
-| `0x41`   | _FNEXT    | FIB                                                          | FIB                                                |
+| `0x1E`   | LOGIN     | none                                                         | drives served (byte, bit 0 = A:), whatever the preferred boot (JIO.COM) |
+| `0x40`   | _FFIRST   | path, [file name (string) if path is a FIB], attributes (byte) | FIB (bytes 29-30: entries of the directory from the entry found to the last one, whatever their names, with the search attributes) |
+| `0x41`   | _FNEXT    | FIB                                                          | FIB (entry *step* entries after, or before if *step* < 0, the entry of the FIB, counting the entries matching the search; *step* cleared. Past the first or last entry: FIB unchanged, step cleared, error `.NOFIL`) |
 | `0x42`   | _FNEW     | path, [file name (string) if path is a FIB], attributes (byte), template file name (13 bytes) | FIB               |
 | `0x43`   | _OPEN     | path, open mode (byte)                                       | error (byte), file handle (byte)                   |
 | `0x44`   | _CREATE   | path, open mode (byte), attributes (byte)                    | error (byte), file handle (byte, `0xFF` for a sub-directory) |
@@ -188,6 +190,7 @@ The server answers with zero, one or more response packets (sync bytes `0xFF ...
 | `0x59`   | _GETCD    | drive (byte, 0 = current, 1 = A:)                            | size (byte, including the `0x00`) ; path (string)  |
 | `0x5A`   | _CHDIR    | path                                                         | error (byte)                                       |
 | `0x5E`   | _WPATH    | none                                                         | error (byte), offset of last item (byte), size (byte, including the `0x00`) ; whole path of last entry found (string) |
+| `0xA0`   | LONG NAME | offset (byte), size (word)                                   | error (byte), size (word) ; part of the long host name of the last entry found (string, 255 characters at most, including the `0x00`: from offset, size bytes at most) |
 | `0x68`   | _RAMD     | size (byte: `0x00` = destroy, `0x01`-`0xFE` = create with this number of 16 KB segments, `0xFF` = get size) | error (byte), RAM disk size (byte, segments, 0 = no RAM disk), drives served (byte, bit 0 = A:) |
 
 Notes:
@@ -195,6 +198,7 @@ Notes:
 - Paths without a drive use the drive selected by _SELDSK. Relative paths use the current directory of the drive (_CHDIR).
 - Device names (CON, AUX, PRN, LST, NUL) and the FCB functions (MSX-DOS 1) are handled by the client, using the functions above.
 - A _READ or _WRITE never crosses a 16 KB page boundary of the client memory.
+- LONG NAME (`0xA0`, JIO extension) is sent by the clients for the BDOS function `0xA0`: the program gets the long host name of the last entry found (8.3 alias on the MSX) in a 256 bytes buffer. Like _READ, the name is read in parts that do not cross a 16 KB page boundary of the client memory (offset = bytes already read). Error `0xD7` (.NOFIL) when no entry was found. MSXDOS2.SYS does not copy the buffer of an unknown BDOS function: the MSX-DOS 2 ROM writes the name directly in the TPA segments, as for _READ.
 - When the server is read only, the functions that would modify a served directory (_FNEW, _CREATE, _WRITE, _DELETE, _RENAME, _MOVE, _ATTR and _FTIME with set, and the handle versions) answer `0xF8` (.WPROT, write protected disk). Files are opened read only on the host. The RAM disk H: stays writable.
   
   
@@ -222,6 +226,36 @@ Notes:
 | Text      | variable    | ASCIIZ string (max 64 characters shown) |
 
 **Response:** none
+  
+  
+#### 0x19 — COMMAND BIN
+
+**Description:** Part of the BIN of the tape loader JIO-CAS.CAS (`clients/JIO_CAS`): the JIO MSX-DOS 2 ROM run in RAM (32 KB: ROM, then kernel) followed by the 16-bit sums of both halves (2 words). The BIN chosen on the server, or JIO-CAS.BIN built in the server. Served whatever the server serves (disk image and/or directories). No CRC.  
+**Payload:**
+| Field     | Size        | Description                  |
+|:----------|:------------|:-----------------------------|
+| Offset    | 2 bytes     | Offset in the BIN            |
+| Size      | 2 bytes     | Number of bytes              |
+
+**Response:** two packets
+| Packet    | Size        | Description                  |
+|:----------|:------------|:-----------------------------|
+| 1         | 3 bytes     | Error (byte, `0x00` = no error, `0xD7` = no BIN), size sent (word: less than asked at the end of the BIN) |
+| 2         | size sent   | Data (only if the size sent is not 0) |
+  
+  
+#### 0x1A — COMMAND LOADER
+
+**Description:** The loader of JIO-CAS.CAS (`clients/JIO_CAS/jiocas.asm`), asked by the code on the tape
+(`jioboot.asm`): the end of the JIO-CAS.BIN built in the server (after the ROM, the kernel and their sums), followed by
+its 16-bit sum (word), whatever BIN is chosen. Loaded at D000H and started by the code on the tape. No CRC.  
+**Payload:** none
+
+**Response:** two packets
+| Packet    | Size        | Description                  |
+|:----------|:------------|:-----------------------------|
+| 1         | 3 bytes     | Error (byte, `0x00` = no error, `0xD7` = no loader), size (word: loader and its sum) |
+| 2         | size        | Loader, then its 16-bit sum (only if the size is not 0) |
   
   
 #### 0xNN — COMMAND DRIVE REPORT [NN]

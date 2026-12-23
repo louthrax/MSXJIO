@@ -1,0 +1,11 @@
+JSM.BIN - JIO Serial Monitor (Bluetooth module configuration)
+
+Machine code of JSM, the serial monitor at 38400 bauds used to configure an HC-05 Bluetooth module with its AT
+commands (MSXJIO needs 115200 bauds, 1 stop bit, no parity). It is loaded by JSM.BAS (tools/JSM of the sources).
+
+1. Plug the HC-05 module in joystick port 2.
+2. Power on the MSX while keeping the AT switch of the module pressed (its LED blinks slowly, every 2 s).
+3. Run JSM.BAS from MSX-BASIC (JSM.BIN on the same disk).
+4. Type AT+UART=115200,0,0 (and AT+NAME=<name> to name the module).
+
+AT commands of the HC-05: docs/HC-03_05_AT_command_set.pdf. The HC-06 needs another procedure (see readme.md).

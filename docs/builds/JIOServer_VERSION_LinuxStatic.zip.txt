@@ -1,0 +1,10 @@
+JIOServer_<version>_LinuxStatic.zip - JIOServer for Linux x86_64 (static)
+
+Graphical server: serves a floppy or hard disk image and/or directories of the host as drives (A: to H:) to the
+JIO clients of the MSX, through a USB serial adapter (USB to TTL UART, e.g. FTDI FT232RL) or a Bluetooth serial module,
+at 115200 bauds. Also serves JIO-CAS.BIN to the tape loader JIO-CAS.CAS, and can play JIO-CAS.CAS on the audio output.
+Tooltips on each control of the window.
+
+Static executable (Qt and its libraries built in): runs on any x86_64 Linux. The archive holds JIOServer and its
+icon JIOServer.svg. Unzip it and run ./JIOServer (the user must be allowed to use the serial port: dialout or uucp
+group, depending on the distribution).

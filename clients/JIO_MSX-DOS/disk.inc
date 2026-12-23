@@ -7,6 +7,7 @@
 ; CORE		Include dummy IDE driver
 ; IDEDOS1	MSX-DOS 1 IDE
 ; TEST		Used for testing purposes
+; RAMROM	JIO ROM loaded in a segment of the memory mapper by JIO-ROM.COM or JIO-ROM.CAS (target dos2ram)
 
 
 ; DOS1 compile options
@@ -16,7 +17,6 @@
 
 ; DOS2 compile options
 ; --------------------
-; OPTM		0 = original code, 1 = optimized code
 ; FAT16		Include FAT16 for the DOS 2 kernel
 ; NODOS1	Remove DOS 1 msxdos.sys entry points to free rom space
 ; FASTALLOC	Calculate max 4K free clusters for large drives in ALLOC function to avoid slow DIR command
@@ -34,7 +34,6 @@
 
 
 ; Apply to all targets
-	OPTM	EQU	1
 	BTWAIT	EQU	$5000
 
 IF PPIDE || JIO || UART
@@ -51,7 +50,12 @@ IF CFIDE || PPIDE
 ENDIF
 
 IFDEF JIO
+IFNDEF RAMROM
 	DEFINE	TURBOR
+ELSE
+	DEFINE	DOSV231		; RAMROM: MSX-DOS 1 computer, no turbo R code
+	DEFINE	NODOS1		; RAMROM: room for the routines of the ROM in RAM (no MSX-DOS 1 kernel entries)
+ENDIF
 IFNDEF HYBRID
 	DEFINE	FAT16
 ENDIF

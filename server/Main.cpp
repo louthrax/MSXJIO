@@ -3,6 +3,7 @@
 #include <QFontDatabase>
 
 #include "MainWindow.h"
+#include "NFSFileEngine.h"
 
 /*
  =======================================================================================================================
@@ -29,6 +30,7 @@ int main(int argc, char *argv[])
     QFontDatabase::addApplicationFont(":/fonts/UbuntuMono-R.ttf");
 
 	/*~~~~~~~~~~*/
+	vInstallNFSFileEngine();
 	MainWindow	w;
 	/*~~~~~~~~~~*/
 

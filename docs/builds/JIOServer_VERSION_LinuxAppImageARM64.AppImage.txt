@@ -1,0 +1,8 @@
+JIOServer_<version>_LinuxAppImageARM64.AppImage - JIOServer for Linux ARM64 (AppImage)
+
+Graphical server: serves a floppy or hard disk image and/or directories of the host as drives (A: to H:) to the
+JIO clients of the MSX, through a USB serial adapter (USB to TTL UART, e.g. FTDI FT232RL) or a Bluetooth serial module,
+at 115200 bauds. Also serves JIO-CAS.BIN to the tape loader JIO-CAS.CAS, and can play JIO-CAS.CAS on the audio output.
+Tooltips on each control of the window.
+
+AppImage for ARM64 (aarch64) Linux (Qt dynamic, with its libraries): make it executable (chmod +x) and run it.

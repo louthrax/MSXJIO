@@ -72,6 +72,7 @@ void Server::vResetNFS()
 
     m_oFindEntries.clear();
     m_szWholePath.clear();
+    m_szLastFoundPath.clear();
     m_ucCurrentPhysicalDrive = 0;
 
     // the RAM disk does not survive a reset of the MSX
@@ -171,7 +172,7 @@ qint64 Server::iRamDiskFree()
 bool Server::bIsDriveServed(unsigned char _ucDrive)
 {
     // no drive is served when a disk image is served
-    return (m_eServeMode == eServeDirectories) && (_ucDrive < 8) && !szRootDir(_ucDrive).isEmpty() && QFileInfo(szRootDir(_ucDrive)).isDir();
+    return (_ucDrive < 8) && !szRootDir(_ucDrive).isEmpty() && QFileInfo(szRootDir(_ucDrive)).isDir();
 }
 
 /*
@@ -405,6 +406,7 @@ void Server::vSetFindEntry(tdFileInfoBlock &_roFIB, const QString &_szHostPath, 
     QString szDirectory = szRelativePath(_ucDrive, QFileInfo(_szHostPath).path());
     QString szName = szGetDosName(_szHostPath);
     m_szWholePath = szDirectory.isEmpty() ? szName : szDirectory + "\\" + szName;
+    m_szLastFoundPath = _szHostPath;
 
     vFillFIB(_roFIB, _szHostPath, _ucDrive);
 }
@@ -508,7 +510,21 @@ unsigned char Server::ucLoginVector()
     return ucLogin;
 }
 
+// Asked by the JIO MSX-DOS 2 ROM at its startup: 0 makes it boot from the disk image (preferred boot)
 void Server::vDOS_GET_LOGIN_VECTOR()
+{
+    unsigned char ucLogin = bBootFromDirectories() ? ucLoginVector() : 0;
+
+    vLog(eLogBDOSDetails, "Drives: %02Xh%s\n", ucLogin, ucLogin ? "" : " (boot from the disk image)");
+    vBDOSAnswer(&ucLogin, sizeof(ucLogin));
+}
+
+/*
+ =======================================================================================================================
+    Function $1E (JIO): drives served, whatever the preferred boot (JIO.COM, "JIO +")
+ =======================================================================================================================
+ */
+void Server::vLOGIN_NFS()
 {
     unsigned char ucLogin = ucLoginVector();
 
@@ -539,9 +555,7 @@ void Server::vDOS_CREATE_OR_DESTROY_RAMDISK(unsigned char _ucSegments)
         vDestroyRamDisk();
     else if (_ucSegments != 0xFF)
     {
-        if (m_eServeMode != eServeDirectories)
-            s.ucError = DOS_ERR_NORAM;  // a disk image is served
-        else if (m_ucRamDiskSegments || bIsDriveServed(7))
+        if (m_ucRamDiskSegments || bIsDriveServed(7))
             s.ucError = DOS_ERR_RAMDX;  // RAM disk exists, or H: is a served directory
         else
         {
@@ -595,6 +609,13 @@ void Server::vDOS_GET_ALLOCATION_INFORMATION(unsigned char _ucDrive)
         QStorageInfo    oStorage(szRootDir(ucDrive));
         qint64          iSectors = oStorage.bytesTotal() / 512;
         qint64          iFreeSectors = oStorage.bytesAvailable() / 512;
+        qint64          iTotal, iAvailable;
+
+        if (bNFSSpace(szRootDir(ucDrive), iTotal, iAvailable))
+        {
+            iSectors = iTotal / 512;
+            iFreeSectors = iAvailable / 512;
+        }
 
         if (bIsRamDrive(ucDrive))
         {
@@ -704,8 +725,16 @@ void Server::vDOS_FIND_FIRST_ENTRY(tdFileInfoBlock &_roFIB, const QString &_szMS
 
             if (poEntry)
             {
+                // Entries of the directory from this one to the last one, whatever their names (JIO extension, word at
+                // FIB bytes 29-30, 32767 at most: bit 7 of byte 30 stays reset, device bit of the kernel). Not in the
+                // step (bytes 27-28): the FIB is given back as is to _FNEXT.
+                int iCount = qMin(32767, iCountEntriesFrom(poEntry, szRootDir(ucDrive),
+                                  [_ucSearchAttributes](const QString &_szPath) { return bAttributesMatch(_szPath, _ucSearchAttributes); }));
+
                 vSetFindEntry(_roFIB, poEntry->fileName(), ucDrive);
                 _roFIB.m_aucClient[0] = _ucSearchAttributes;    // sent back by the client with _FNEXT
+                _roFIB.m_aucClient[3] = iCount & 0xFF;
+                _roFIB.m_aucClient[4] = iCount >> 8;
                 delete poEntry;
             }
             else
@@ -727,6 +756,9 @@ void Server::vDOS_FIND_NEXT_ENTRY(tdFileInfoBlock &_roFIB)
 {
     unsigned char   ucDrive = _roFIB.m_ucDrive ? _roFIB.m_ucDrive - 1 : m_ucCurrentPhysicalDrive;
     unsigned char   ucSearchAttributes = _roFIB.m_aucClient[0];
+    // Step (JIO extension, signed word at FIB bytes 27-28): entries to move by, 0 = 1 (next entry). Cleared in the
+    // answer (vFillFIB), so that a FIB given back as is goes on with the next entry.
+    short           iStep = (short) (_roFIB.m_aucClient[1] | (_roFIB.m_aucClient[2] << 8));
     auto            it = m_oFindEntries.find(_roFIB.m_uiFindId);
     QFile           *poEntry = nullptr;
 
@@ -734,14 +766,9 @@ void Server::vDOS_FIND_NEXT_ENTRY(tdFileInfoBlock &_roFIB)
     {
         QFile oCurrent(it.value());
 
-        poEntry = poGetNextEntry(&oCurrent, _roFIB.m_acRegExp, szRootDir(ucDrive), QFileInfo(oCurrent).isDir());
-
-        while (poEntry && !bAttributesMatch(poEntry->fileName(), ucSearchAttributes))
-        {
-            QFile *poNext = poGetNextEntry(poEntry, _roFIB.m_acRegExp, szRootDir(ucDrive), QFileInfo(*poEntry).isDir());
-            delete poEntry;
-            poEntry = poNext;
-        }
+        poEntry = poSkipEntries(&oCurrent, _roFIB.m_acRegExp, szRootDir(ucDrive), QFileInfo(oCurrent).isDir(),
+                                iStep ? iStep : 1,
+                                [ucSearchAttributes](const QString &_szPath) { return bAttributesMatch(_szPath, ucSearchAttributes); });
     }
 
     if (poEntry)
@@ -755,6 +782,7 @@ void Server::vDOS_FIND_NEXT_ENTRY(tdFileInfoBlock &_roFIB)
         // No more entry: the FIB still refers to the last entry found, it can
         // still be used (e.g. COMMAND2 2.31 opens AUTOEXEC.BAT with its FIB
         // after checking that there is no other match)
+        _roFIB.m_aucClient[1] = _roFIB.m_aucClient[2] = 0;
         _roFIB.m_ucResult = DOS_ERR_NOFIL;
     }
 
@@ -809,7 +837,7 @@ void Server::vDOS_FIND_NEW_ENTRY(tdFileInfoBlock &_roFIB, const QString &_szMSXP
         {
             if (_ucAttributes & ATTRIBUTE_DIRECTORY)
             {
-                if (!QFileInfo(szPath).isDir() && !QDir().mkdir(szPath))
+                if (!QFileInfo(szPath).isDir() && !QFileInfo(szPath).dir().mkdir(szPath))
                     ucError = DOS_ERR_DKFUL;
             }
             else
@@ -960,7 +988,7 @@ void Server::vDOS_CREATE_FILE_HANDLE(const tdFileInfoBlock &_roFIB, const QStrin
                 ucError = oInfo.isDir() ? DOS_ERR_DIRX : DOS_ERR_FILEX;
             else if (bIsWriteProtected(szPath))
                 ucError = DOS_ERR_WPROT;
-            else if (!QDir().mkdir(szPath))
+            else if (!QFileInfo(szPath).dir().mkdir(szPath))
                 ucError = DOS_ERR_DKFUL;
         }
         else if (oInfo.isDir())
@@ -1163,7 +1191,7 @@ unsigned char Server::ucDelete(unsigned char _ucDrive, const QString &_szPath)
         if (!QDir(_szPath).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
             return DOS_ERR_DIRNE;
 
-        return QDir().rmdir(_szPath) ? DOS_ERR_OK : DOS_ERR_ACCV;
+        return oInfo.dir().rmdir(_szPath) ? DOS_ERR_OK : DOS_ERR_ACCV;
     }
 
     // Read-only attribute (the host would delete a file without write permission)
@@ -1608,4 +1636,39 @@ void Server::vDOS_GET_WHOLE_PATH_STRING()
     vLog(eLogBDOSDetails, "Result: %s\n", acPath.constData());
     vBDOSAnswer(&s, sizeof(s));
     vBDOSData(acPath.constData(), s.ucSize);
+}
+
+/*
+ =======================================================================================================================
+    Function $A0 (JIO extension, BDOS function A0H): long host name of the last entry found (8.3 alias on the MSX, see
+    Find.cpp), for the programs that show the long names. ASCIIZ name (255 characters at most), read like _READ: part
+    from _ucOffset, _uiSize bytes at most (the clients read it in parts, at the 16 KB page boundaries of the buffer).
+ =======================================================================================================================
+ */
+void Server::vJIO_GET_LONG_NAME(unsigned char _ucOffset, unsigned short int _uiSize)
+{
+    PACK_PUSH
+    struct
+    {
+        unsigned char       ucError;
+        unsigned short int  uiSize;
+    } s;
+    PACK_POP
+
+    QByteArray acName;
+
+    s.ucError = DOS_ERR_OK;
+    if (m_szLastFoundPath.isEmpty())
+        s.ucError = DOS_ERR_NOFIL;
+    else
+    {
+        acName = QFileInfo(m_szLastFoundPath).fileName().toLatin1().left(255);
+        acName.append('\0');
+        acName = acName.mid(_ucOffset, _uiSize);
+    }
+
+    s.uiSize = acName.size();
+    vLog(eLogBDOSDetails, "Result: %02Xh, %d bytes %s\n", s.ucError, s.uiSize, acName.constData());
+    vBDOSAnswer(&s, sizeof(s));
+    vBDOSData(acName.constData(), s.uiSize);
 }

@@ -1,0 +1,15 @@
+jio_dos2_64k_NMS_8220.rom - JIO MSX-DOS 2 ROM
+
+Compact MSX-DOS 2 ROM (32 KB, b3rendsh's msxdos2s, no memory mapper needed) with the JIO driver: disk images
+served by JIOServer (sectors, with partitions) and directories of the host served as drives A: to H:
+(MSXDOS2.SYS and COMMAND2.COM in the folder served as A:). The drives of the MSX (e.g. its floppy drive)
+stay available after the served drives. When a disk image and directories are both served, the Boot
+setting of the server chooses what it boots from.
+
+Serial lines tried in turn at boot until the server answers: the JIO cartridge (I/O port 00H, 20H or 30H, set by
+its IOSEL switches), joystick port 2, then joystick port 1.
+
+Image: 64 KB, to replace the internal ROM of a Philips NMS 8220 (it saves an external slot): the first half of the ROM at 4000H and C000H, its second half at 0000H and 8000H.
+
+The Z80 of the MSX must run close to the standard frequency (3 579 545 Hz): see "Supported MSX models" in
+readme.md.

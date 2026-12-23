@@ -37,6 +37,7 @@ typedef enum
 
     CHECK_NFS                             = 0x1C,
     RESET_NFS                             = 0x1D,
+    LOGIN_NFS                             = 0x1E,   // drives served, whatever the preferred boot (JIO.COM)
 
     DOS_RANDOM_READ_FCB                   = 0x21,
     DOS_RANDOM_WRITE_FCB                  = 0x22,
@@ -112,7 +113,10 @@ typedef enum
 
     DOS_GET_SET_DISK_CHECK_STATUS         = 0x6E,
     DOS_GET_MSX_DOS_VERSION_NUMBER        = 0x6F,
-    DOS_GET_SET_REDIRECTION_STATUS        = 0x70
+    DOS_GET_SET_REDIRECTION_STATUS        = 0x70,
+
+    // JIO extension: long host name of the last entry found (BDOS function A0H)
+    JIO_GET_LONG_NAME                     = 0xA0
 } tdFunction;
 
 typedef enum MsxDos2Error {
