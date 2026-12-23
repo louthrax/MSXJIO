@@ -59,7 +59,27 @@ set(CORE_SOURCES
   PartitionExtractor.cpp Server.cpp Server_BDOS.cpp
   ByteReader.h Common.h Drive.h Find.h Interface.h InterfaceBluetoothSocket.h
   InterfaceSerialPort.h Pack.h PartitionExtractor.h Server.h
+  NFSFileEngine.h
   Bin.qrc)
+
+# ---- nfs://host/directory served without mounting it (NFSFileEngine.h): Android, or -DJIO_NFS=ON on Linux
+if(ANDROID)
+  option(JIO_NFS "Serve files of a NFS server" ON)
+else()
+  option(JIO_NFS "Serve files of a NFS server" OFF)
+endif()
+if(JIO_NFS)
+  include(FetchContent)
+  set(BUILD_SHARED_LIBS OFF)
+  set(ENABLE_TLS OFF CACHE STRING "" FORCE)
+  FetchContent_Declare(libnfs
+    URL https://github.com/sahlberg/libnfs/archive/refs/tags/libnfs-7.0.2.tar.gz
+    URL_HASH SHA256=188a8a5de2ad2099a2e97e42f34721bfc4c16c8d33808de0f7484f99d714a3df)
+  FetchContent_MakeAvailable(libnfs)
+  # the file engines are a private API of Qt
+  find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
+  list(APPEND CORE_SOURCES NFSFileEngine.cpp)
+endif()
 
 # ---- Graphical server (built on Android too; androiddeployqt needs qt_add_executable) ----
 set(JIOSERVER_SOURCES
@@ -79,6 +99,11 @@ target_link_libraries(JIOServer PRIVATE
 target_compile_definitions(JIOServer PRIVATE
   BUILD_DATE=${JIO_DATE} BUILD_HASH=${JIO_HASH} BUILD_VERSION=${JIO_VERSION})
 set_target_properties(JIOServer PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+if(JIO_NFS)
+  target_compile_definitions(JIOServer PRIVATE JIO_NFS)
+  target_link_libraries(JIOServer PRIVATE nfs Qt6::CorePrivate)
+  target_include_directories(JIOServer PRIVATE ${libnfs_SOURCE_DIR}/include ${libnfs_SOURCE_DIR}/mount)
+endif()
 
 # ---- Command-line server (no GUI, console subsystem) ----
 add_executable(JIOServerCLI
@@ -89,6 +114,11 @@ target_link_libraries(JIOServerCLI PRIVATE Qt6::Core Qt6::Bluetooth Qt6::SerialP
 target_compile_definitions(JIOServerCLI PRIVATE
   BUILD_DATE=${JIO_DATE} BUILD_HASH=${JIO_HASH} BUILD_VERSION=${JIO_VERSION})
 set_target_properties(JIOServerCLI PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+if(JIO_NFS)
+  target_compile_definitions(JIOServerCLI PRIVATE JIO_NFS)
+  target_link_libraries(JIOServerCLI PRIVATE nfs Qt6::CorePrivate)
+  target_include_directories(JIOServerCLI PRIVATE ${libnfs_SOURCE_DIR}/include ${libnfs_SOURCE_DIR}/mount)
+endif()
 
 # Linux with a static Qt: without -static, the results need the musl loader and the X/xcb/dbus
 # libraries at run time, and silently fail to start (exit 127) on a glibc system. The extra

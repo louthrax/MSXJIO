@@ -303,6 +303,8 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName("JIOServerCLI");
     QCoreApplication::setApplicationVersion(STRINGIFY(BUILD_VERSION));
 
+    vInstallNFSFileEngine();
+
     QCommandLineParser oParser;
 
     oParser.setApplicationDescription(
@@ -432,6 +434,7 @@ int main(int argc, char *argv[])
         }
 
         if(szPath.startsWith("~/")) szPath = QDir::homePath() + szPath.mid(1);
+        szPath = szNFSPathFromURL(szPath);
 
         if(iDrive < 0)
         {
@@ -454,6 +457,7 @@ int main(int argc, char *argv[])
     if(!szImage.isEmpty())
     {
         if(szImage.startsWith("~/")) szImage = QDir::homePath() + szImage.mid(1);
+        szImage = szNFSPathFromURL(szImage);
         if(!QFileInfo(szImage).isFile())
         {
             fprintf(stderr, "Disk image not found: %s\n", qPrintable(szImage));

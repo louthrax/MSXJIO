@@ -609,6 +609,13 @@ void Server::vDOS_GET_ALLOCATION_INFORMATION(unsigned char _ucDrive)
         QStorageInfo    oStorage(szRootDir(ucDrive));
         qint64          iSectors = oStorage.bytesTotal() / 512;
         qint64          iFreeSectors = oStorage.bytesAvailable() / 512;
+        qint64          iTotal, iAvailable;
+
+        if (bNFSSpace(szRootDir(ucDrive), iTotal, iAvailable))
+        {
+            iSectors = iTotal / 512;
+            iFreeSectors = iAvailable / 512;
+        }
 
         if (bIsRamDrive(ucDrive))
         {
@@ -830,7 +837,7 @@ void Server::vDOS_FIND_NEW_ENTRY(tdFileInfoBlock &_roFIB, const QString &_szMSXP
         {
             if (_ucAttributes & ATTRIBUTE_DIRECTORY)
             {
-                if (!QFileInfo(szPath).isDir() && !QDir().mkdir(szPath))
+                if (!QFileInfo(szPath).isDir() && !QFileInfo(szPath).dir().mkdir(szPath))
                     ucError = DOS_ERR_DKFUL;
             }
             else
@@ -981,7 +988,7 @@ void Server::vDOS_CREATE_FILE_HANDLE(const tdFileInfoBlock &_roFIB, const QStrin
                 ucError = oInfo.isDir() ? DOS_ERR_DIRX : DOS_ERR_FILEX;
             else if (bIsWriteProtected(szPath))
                 ucError = DOS_ERR_WPROT;
-            else if (!QDir().mkdir(szPath))
+            else if (!QFileInfo(szPath).dir().mkdir(szPath))
                 ucError = DOS_ERR_DKFUL;
         }
         else if (oInfo.isDir())
@@ -1184,7 +1191,7 @@ unsigned char Server::ucDelete(unsigned char _ucDrive, const QString &_szPath)
         if (!QDir(_szPath).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot))
             return DOS_ERR_DIRNE;
 
-        return QDir().rmdir(_szPath) ? DOS_ERR_OK : DOS_ERR_ACCV;
+        return oInfo.dir().rmdir(_szPath) ? DOS_ERR_OK : DOS_ERR_ACCV;
     }
 
     // Read-only attribute (the host would delete a file without write permission)

@@ -15,6 +15,7 @@
 #include "Interface.h"
 #include "Common.h"
 #include "Drive.h"
+#include "NFSFileEngine.h"
 
 #define JIO_SERVER
 #include "../common/msxdos2.h"
@@ -93,8 +94,8 @@ public:
     void                vEjectMedia();
     Drive               &roDrive() { return m_oDrive; }
 
-    void                vSetDrivePath(int _iDrive, const QString &_szPath) { m_szBDOSRootDir[_iDrive] = _szPath; }
-    QString             szDrivePath(int _iDrive) const { return m_szBDOSRootDir[_iDrive]; }
+    void                vSetDrivePath(int _iDrive, const QString &_szPath) { m_szBDOSRootDir[_iDrive] = szNFSPathFromURL(_szPath); }
+    QString             szDrivePath(int _iDrive) const { return szNFSURLFromPath(m_szBDOSRootDir[_iDrive]); }
 
     QString             szGetServerInfo();
 

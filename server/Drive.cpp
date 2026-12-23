@@ -1,6 +1,8 @@
 
 
 #include "Drive.h"
+#include "NFSFileEngine.h"
+
 Drive::Drive()
 {
 }
@@ -22,7 +24,7 @@ bool Drive::bInsertMedia(QString _szMediaPath)
 {
 	vEjectMedia();
 
-	m_poMediaFile = new QFile(_szMediaPath);
+	m_poMediaFile = new QFile(szNFSPathFromURL(_szMediaPath));
 
 	if(m_poMediaFile)
 	{
