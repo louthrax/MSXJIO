@@ -69,13 +69,10 @@ else()
   option(JIO_NFS "Serve files of a NFS server" OFF)
 endif()
 if(JIO_NFS)
-  include(FetchContent)
+  # libnfs 7.0.2 (LGPL 2.1), unmodified, without its examples, tests, tools and other platforms
   set(BUILD_SHARED_LIBS OFF)
   set(ENABLE_TLS OFF CACHE STRING "" FORCE)
-  FetchContent_Declare(libnfs
-    URL https://github.com/sahlberg/libnfs/archive/refs/tags/libnfs-7.0.2.tar.gz
-    URL_HASH SHA256=188a8a5de2ad2099a2e97e42f34721bfc4c16c8d33808de0f7484f99d714a3df)
-  FetchContent_MakeAvailable(libnfs)
+  add_subdirectory(libnfs)
   # the file engines are a private API of Qt
   find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
   list(APPEND CORE_SOURCES NFSFileEngine.cpp)

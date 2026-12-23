@@ -17,7 +17,7 @@ fi
 
 "$SCRIPT_DIR/0_Build_JIOServer_Android.sh"
 
-apk="$SCRIPT_DIR/0_Builds/JIOServer_Android_$(<"$SCRIPT_DIR/Version.txt").apk"
+apk="$SCRIPT_DIR/0_Builds/JIOServer_$(<"$SCRIPT_DIR/Version.txt")_Android.apk"
 
 "$ADB" install -r "$apk"
 "$ADB" shell am force-stop "$PACKAGE"
