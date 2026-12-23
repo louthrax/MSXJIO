@@ -155,7 +155,7 @@ The server answers with zero, one or more response packets (sync bytes `0xFF ...
 |     19 |    2 | Start cluster (always 0)                                       |
 |     21 |    4 | File size                                                      |
 |     25 |    1 | Drive (1 = A:)                                                 |
-|     26 |    6 | Reserved for the client (bit 7 of byte 30 set = device), byte 26 = search attributes |
+|     26 |    6 | Reserved for the client (bit 7 of byte 30 set = device), byte 26 = search attributes, bytes 27-28 = step of _FNEXT (signed word, 0 = 1), bytes 29-30 = entries counted by _FFIRST (word, 32767 at most) |
 |     32 |    4 | Server find entry id                                           |
 |     36 |   13 | Search mask                                                    |
 |     49 |    1 | Error code (MSX-DOS 2 error, `0x00` = no error)                |
@@ -168,8 +168,8 @@ The server answers with zero, one or more response packets (sync bytes `0xFF ...
 | `0x1B`   | _ALLOC    | drive (byte, 0 = current, 1 = A:)                            | sectors per cluster (byte, 0 = invalid drive), total clusters (word), free clusters (word) |
 | `0x1D`   | RESET     | none                                                         | none (all files closed, current directories reset) |
 | `0x1E`   | LOGIN     | none                                                         | drives served (byte, bit 0 = A:), whatever the preferred boot (JIO.COM) |
-| `0x40`   | _FFIRST   | path, [file name (string) if path is a FIB], attributes (byte) | FIB                                              |
-| `0x41`   | _FNEXT    | FIB                                                          | FIB                                                |
+| `0x40`   | _FFIRST   | path, [file name (string) if path is a FIB], attributes (byte) | FIB (bytes 29-30: entries of the directory from the entry found to the last one, whatever their names, with the search attributes) |
+| `0x41`   | _FNEXT    | FIB                                                          | FIB (entry *step* entries after, or before if *step* < 0, the entry of the FIB, counting the entries matching the search; *step* cleared. Past the first or last entry: FIB unchanged, step cleared, error `.NOFIL`) |
 | `0x42`   | _FNEW     | path, [file name (string) if path is a FIB], attributes (byte), template file name (13 bytes) | FIB               |
 | `0x43`   | _OPEN     | path, open mode (byte)                                       | error (byte), file handle (byte)                   |
 | `0x44`   | _CREATE   | path, open mode (byte), attributes (byte)                    | error (byte), file handle (byte, `0xFF` for a sub-directory) |

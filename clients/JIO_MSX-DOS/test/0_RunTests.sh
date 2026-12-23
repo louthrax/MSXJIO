@@ -260,6 +260,8 @@ setup_longnames() { # drive directory
     printf 'LONG NAME FILE\r\n' > "$1/LongFileName.text"
     printf 'LONG\r\n' > "$1/AVeryLongFileNameThatDoesNotFitInTheSixtyFourBytesBufferOfWPATH.txt"
     printf 'LONGEST\r\n' > "$1/$(printf 'Z%.0s' $(seq 251)).txt"
+    mkdir -p "$1/Steps"
+    for i in 1 2 3 4 5 6; do printf 'S\r\n' > "$1/Steps/S$i.TXT"; done
     cp "$OUT/LNTEST.COM" "$1/"
 }
 LONGNAMES='MD BOMBAMAN_(2004)(TEAMBOMBA)\r\nCD BOMBAMAN_(2004)(TEAMBOMBA)\r\nCD\r\nCD \\\r\nCD BOMBAM~1\r\nTYPE GAME.TXT\r\nCD \\\r\nTYPE LONGFI~1.TEX\r\nCOPY HELLO.TXT BOMBAM~2\r\nDIR /W\r\nLNTEST > LN.TXT\r\n'
@@ -267,10 +269,11 @@ LONGNAMES='MD BOMBAMAN_(2004)(TEAMBOMBA)\r\nCD BOMBAMAN_(2004)(TEAMBOMBA)\r\nCD\
 # in an aliased directory), _WPATH (whole path, 8.3 names), names of 67 and 255 characters in a buffer across 4000H
 check_lntest() { # screens file
     local l ok=ok
-    for l in '00 00 [LongFileName.text]' '00 00 [Bombaman (2004)(TeamBomba)]' '00 00 [GAME.TXT]' '00 [BOMBAM~1\GAME.TXT]' '00 00 43 [PATH.txt]' '00 00 FF [ZZZZ.txt]' 'LNTEST END'; do
+    for l in '00 00 [LongFileName.text]' '00 00 [Bombaman (2004)(TeamBomba)]' '00 00 [GAME.TXT]' '00 [BOMBAM~1\GAME.TXT]' '00 00 43 [PATH.txt]' '00 00 FF [ZZZZ.txt]' \
+             '00 06 00 S1.TXT 00 S4.TXT 00 S2.TXT' '00 S3.TXT D7 S3.TXT 00 S2.TXT' 'D7 S2.TXT 00 S3.TXT' 'LNTEST END'; do
         has_text "$1" "$l" || ok=
     done
-    check "long names (function A0H): file, directory, file in a directory, 67 and 255 characters across a page; _WPATH (LNTEST)" "$ok"
+    check "long names (function A0H): file, directory, file in a directory, 67 and 255 characters across a page; _WPATH; _FNEXT steps, count of _FFIRST (LNTEST)" "$ok"
 }
 test_longnames() { # name rom map machine slots description
     wanted "$1" || return

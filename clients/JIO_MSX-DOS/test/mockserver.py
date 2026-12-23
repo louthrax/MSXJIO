@@ -355,21 +355,29 @@ class Server:
             dirs = ['.', '..'] + dirs
         return dirs + files
 
-    def search(self, directory, root, mask, attrs, after=None):
+    def search(self, directory, root, mask, attrs, after=None, step=1):
+        # step (_FNEXT, JIO extension): entries to move by from after, matching ones only (< 0: backward)
         rx = mask_regex(mask)
         ents = self.entries(directory, root)
         dnames = dos_names(directory)
-        start = 0
+        pos = -1
         if after is not None:
             names = [e.lower() for e in ents]
-            start = names.index(after.lower()) + 1 if after.lower() in names else len(ents)
-        for n in ents[start:]:
+            if after.lower() not in names:
+                return None
+            pos = names.index(after.lower())
+        order = range(pos + 1, len(ents)) if step > 0 else range(pos - 1, -1, -1)
+        count = abs(step)
+        for i in order:
+            n = ents[i]
             p = os.path.join(directory, n)
             if not rx.match(dnames.get(n, n)):
                 continue
             if os.path.isdir(p) and not (attrs & 0x10):
                 continue
-            return p
+            count -= 1
+            if not count:
+                return p
         return None
 
     def set_find(self, p, d, fid, mask, attrs):
@@ -476,6 +484,13 @@ class Server:
                 elif e == E_OK:
                     p = self.search(directory, ROOTS[d], item, attrs)
                     out = self.set_find(p, d, 0, item.upper().encode()[:12], attrs) if p else self.empty_fib(E_NOFIL)
+                    if p:
+                        # entries from this one to the last one, any name (JIO extension, FIB bytes 29-30)
+                        ents = self.entries(directory, ROOTS[d])
+                        names = [e.lower() for e in ents]
+                        rest = ents[names.index(os.path.basename(p).lower()):]
+                        n = min(32767, sum(1 for e in rest if attrs & 0x10 or not os.path.isdir(os.path.join(directory, e))))
+                        out[8] = out[8][:3] + struct.pack('<H', n) + out[8][5:]
                 else:
                     out = self.empty_fib(e)
             else:
@@ -513,15 +528,17 @@ class Server:
             d = fib[7] - 1 if fib[7] else self.cur
             cur = self.finds.get(fib[9])
             p = None
+            step = struct.unpack('<h', fib[8][1:3])[0] or 1     # FIB bytes 27-28 (JIO extension), 0 = next entry
             if cur is not None:
-                p = self.search(os.path.dirname(cur), ROOTS[d], fib[10].split(b'\0')[0].decode('latin1'), fib[8][0], os.path.basename(cur))
+                p = self.search(os.path.dirname(cur), ROOTS[d], fib[10].split(b'\0')[0].decode('latin1'), fib[8][0], os.path.basename(cur), step)
             if p:
                 out = self.set_find(p, d, fib[9], fib[10], fib[8][0])
             else:
-                # the FIB still refers to the last entry found (can still be opened)
+                # the FIB still refers to the last entry found (can still be opened), step cleared
                 out = fib
+                out[8] = fib[8][:1] + b'\0\0' + fib[8][3:]
                 out[11] = E_NOFIL
-            LOG.write('FNEXT -> %r %02X\n' % (out[1], out[11]))
+            LOG.write('FNEXT%s -> %r %02X\n' % (' %+d' % step if step != 1 else '', out[1], out[11]))
             return [struct.pack(FIBFMT, *out)]
         if func in (0x43, 0x44):
             path, fib = r.path_or_fib()

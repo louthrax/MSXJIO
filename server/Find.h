@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QMap>
+#include <functional>
 
 struct MsxPathParts
 {
@@ -26,4 +27,13 @@ QFile* poGetNextEntry(const QFile* _poCurrentEntry,
                       const QString& _szMask,
                       const QString& _szRootPath,
                       bool currentWasDir);
+// _FNEXT with a step (JIO extension, see Server::vDOS_FIND_NEXT_ENTRY)
+QFile* poSkipEntries(const QFile* _poCurrentEntry,
+                     const QString& _szMask,
+                     const QString& _szRootPath,
+                     bool currentWasDir,
+                     int _iStep,
+                     const std::function<bool(const QString&)>& _rfAccept);
+// Entries from the current one to the last one, any name (JIO extension, see Server::vDOS_FIND_FIRST_ENTRY)
+int    iCountEntriesFrom(const QFile* _poCurrentEntry, const QString& _szRootPath, const std::function<bool(const QString&)>& _rfAccept);
 #endif

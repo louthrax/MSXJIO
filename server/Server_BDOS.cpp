@@ -718,8 +718,16 @@ void Server::vDOS_FIND_FIRST_ENTRY(tdFileInfoBlock &_roFIB, const QString &_szMS
 
             if (poEntry)
             {
+                // Entries of the directory from this one to the last one, whatever their names (JIO extension, word at
+                // FIB bytes 29-30, 32767 at most: bit 7 of byte 30 stays reset, device bit of the kernel). Not in the
+                // step (bytes 27-28): the FIB is given back as is to _FNEXT.
+                int iCount = qMin(32767, iCountEntriesFrom(poEntry, szRootDir(ucDrive),
+                                  [_ucSearchAttributes](const QString &_szPath) { return bAttributesMatch(_szPath, _ucSearchAttributes); }));
+
                 vSetFindEntry(_roFIB, poEntry->fileName(), ucDrive);
                 _roFIB.m_aucClient[0] = _ucSearchAttributes;    // sent back by the client with _FNEXT
+                _roFIB.m_aucClient[3] = iCount & 0xFF;
+                _roFIB.m_aucClient[4] = iCount >> 8;
                 delete poEntry;
             }
             else
@@ -741,6 +749,9 @@ void Server::vDOS_FIND_NEXT_ENTRY(tdFileInfoBlock &_roFIB)
 {
     unsigned char   ucDrive = _roFIB.m_ucDrive ? _roFIB.m_ucDrive - 1 : m_ucCurrentPhysicalDrive;
     unsigned char   ucSearchAttributes = _roFIB.m_aucClient[0];
+    // Step (JIO extension, signed word at FIB bytes 27-28): entries to move by, 0 = 1 (next entry). Cleared in the
+    // answer (vFillFIB), so that a FIB given back as is goes on with the next entry.
+    short           iStep = (short) (_roFIB.m_aucClient[1] | (_roFIB.m_aucClient[2] << 8));
     auto            it = m_oFindEntries.find(_roFIB.m_uiFindId);
     QFile           *poEntry = nullptr;
 
@@ -748,14 +759,9 @@ void Server::vDOS_FIND_NEXT_ENTRY(tdFileInfoBlock &_roFIB)
     {
         QFile oCurrent(it.value());
 
-        poEntry = poGetNextEntry(&oCurrent, _roFIB.m_acRegExp, szRootDir(ucDrive), QFileInfo(oCurrent).isDir());
-
-        while (poEntry && !bAttributesMatch(poEntry->fileName(), ucSearchAttributes))
-        {
-            QFile *poNext = poGetNextEntry(poEntry, _roFIB.m_acRegExp, szRootDir(ucDrive), QFileInfo(*poEntry).isDir());
-            delete poEntry;
-            poEntry = poNext;
-        }
+        poEntry = poSkipEntries(&oCurrent, _roFIB.m_acRegExp, szRootDir(ucDrive), QFileInfo(oCurrent).isDir(),
+                                iStep ? iStep : 1,
+                                [ucSearchAttributes](const QString &_szPath) { return bAttributesMatch(_szPath, ucSearchAttributes); });
     }
 
     if (poEntry)
@@ -769,6 +775,7 @@ void Server::vDOS_FIND_NEXT_ENTRY(tdFileInfoBlock &_roFIB)
         // No more entry: the FIB still refers to the last entry found, it can
         // still be used (e.g. COMMAND2 2.31 opens AUTOEXEC.BAT with its FIB
         // after checking that there is no other match)
+        _roFIB.m_aucClient[1] = _roFIB.m_aucClient[2] = 0;
         _roFIB.m_ucResult = DOS_ERR_NOFIL;
     }
 

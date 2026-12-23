@@ -338,12 +338,16 @@ QFile* poGetFirstEntry(const QFile* _poDirectoryFile, const QString& _szMask, co
 
 /*
  =======================================================================================================================
+    Entry _iStep entries after (_iStep > 0) or before (_iStep < 0) the current one, counting only the entries matching
+    the mask and accepted by _rfAccept (search attributes). nullptr past the first or the last entry.
  =======================================================================================================================
 */
-QFile* poGetNextEntry(const QFile* _poCurrentEntry,
-                      const QString& _szMask,
-                      const QString& _szRootPath,
-                      bool currentWasDir)
+QFile* poSkipEntries(const QFile* _poCurrentEntry,
+                     const QString& _szMask,
+                     const QString& _szRootPath,
+                     bool currentWasDir,
+                     int _iStep,
+                     const std::function<bool(const QString&)>& _rfAccept)
 {
     if (!_poCurrentEntry)
         return nullptr;
@@ -394,14 +398,54 @@ QFile* poGetNextEntry(const QFile* _poCurrentEntry,
         }
     }
 
-    for (int i = qMax(0, start); i < all.size(); ++i)
+    // Forward from the entry after the current one, backward from the entry before it (start - 1 if the current
+    // entry is gone: start is then the first entry after its name)
+    const int iDirection = (_iStep > 0) ? 1 : -1;
+    int       iCount = (_iStep > 0) ? _iStep : -_iStep;
+    int       i = (_iStep > 0) ? qMax(0, start) : ((idx >= 0) ? idx : start) - 1;
+
+    for (; (i >= 0) && (i < all.size()); i += iDirection)
     {
         const QString& name = all.at(i);
         if (reg.match(oEntries.m_oDosNames.value(name, name)).hasMatch())
         {
-            return new QFile(dir.absoluteFilePath(name));
+            const QString szPath = dir.absoluteFilePath(name);
+
+            if (_rfAccept(szPath) && !--iCount)
+                return new QFile(szPath);
         }
     }
 
     return nullptr;
+}
+
+QFile* poGetNextEntry(const QFile* _poCurrentEntry,
+                      const QString& _szMask,
+                      const QString& _szRootPath,
+                      bool currentWasDir)
+{
+    return poSkipEntries(_poCurrentEntry, _szMask, _szRootPath, currentWasDir, 1, [](const QString&) { return true; });
+}
+
+/*
+ =======================================================================================================================
+    Entries of the directory from the current one to the last one, whatever their names, accepted by _rfAccept
+    (search attributes): returned by _FFIRST (JIO extension, see Server::vDOS_FIND_FIRST_ENTRY)
+ =======================================================================================================================
+*/
+int iCountEntriesFrom(const QFile* _poCurrentEntry, const QString& _szRootPath, const std::function<bool(const QString&)>& _rfAccept)
+{
+    QFileInfo fi(*_poCurrentEntry);
+    QDir dir = fi.dir();
+    const tdFindEntries& oEntries = roFindEntries(dir, _szRootPath, false);
+    const QStringList& all = oEntries.m_aszNames;
+    int iCount = 0;
+
+    for (int i = qMax(0, all.indexOf(fi.fileName(), 0, Qt::CaseInsensitive)); i < all.size(); ++i)
+    {
+        if (_rfAccept(dir.absoluteFilePath(all.at(i))))
+            iCount++;
+    }
+
+    return iCount;
 }

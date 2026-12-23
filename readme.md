@@ -232,6 +232,13 @@ visible on the MSX, and the other way round.
   bytes buffer) returns the long host name of the last entry found (ASCIIZ, 255 characters at most) with the MSX-DOS 2
   ROM and JIO.COM. Without JIO, or for an entry of another drive, it returns the error `.IBDOS` (DCH), as an unknown
   function.
+- `_FNEXT` can also move by several entries, forward or backward (JIO extension): the signed word at FIB+27 gives the
+  number of entries (0 = next entry, as usual; -1 = previous entry). It is cleared by every `_FFIRST` / `_FNEXT`.
+  Past the first or the last entry, `_FNEXT` returns `.NOFIL` and the FIB is unchanged. Lets a program show a page of
+  a big directory without reading all the entries before it. Available with the function A0H.
+- `_FFIRST` also gives the number of entries of the directory from the entry found to the last one, whatever their
+  names, with the search attributes (JIO extension: word at FIB+29, 32767 at most). With `*.*`: the number of entries;
+  with a name: its position (number of entries − this number).
 - `RAMDISK` creates the RAM disk **H:** on the server (a temporary folder, removed by a reset of the MSX).
 - **Read only** option of the server: the served drives cannot be modified (the RAM disk stays writable).
 
