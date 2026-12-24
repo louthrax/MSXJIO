@@ -292,7 +292,7 @@ test_longnames() { # name rom map machine slots description
 # SofaCopy (SC.COM, not in this repository: SOFACOPY environment, default the SD card folder of the author): it
 # resets the archive attribute of the source files (_ATTR), then copies the files whose archive attribute is reset
 # (the server keeps this attribute, not stored on the host)
-SOFACOPY=${SOFACOPY:-/mnt/DataLinux/Projects/MSX/sdcard/SOFARUN/SC.COM}
+SOFACOPY=${SOFACOPY:-/mnt/DataLinux/Projects/MSX/MSXDrive/SOFARUN/SC.COM}
 setup_sofacopy() { # drive directory
     cp "$SOFACOPY" "$1/SC.COM"
 }
@@ -647,7 +647,7 @@ test_jiorom() { # name machine "slots" description [floppy size] [primary RAM of
 
 # SofaRunIt (SRI.COM, not in this repository: SOFARUNIT environment, default the SD card folder of the author) launches
 # GAME.DSK (MSX-DOS 1 boot disk made with the disk manipulator, AUTOEXEC.BAT runs RUNOK.COM) from the JIO drive A:
-SOFARUNIT=${SOFARUNIT:-/mnt/DataLinux/Projects/MSX/sdcard/SOFARUN/SRI.COM}
+SOFARUNIT=${SOFARUNIT:-/mnt/DataLinux/Projects/MSX/MSXDrive/SOFARUN/SRI.COM}
 setup_sri() { # drive directory
     cp "$SOFARUNIT" "$1/SRI.COM"
     rm -rf "$1/../game"; mkdir -p "$1/../game"
@@ -768,7 +768,7 @@ test_msx1() { # name rom map machine slots description
 
 # CAS2TAPE.COM (by Martos, used by SofaRun to write a .CAS file to tape; not in this repository: CAS2TAPE environment,
 # default the SD card folder of the author) records JIO-ROM.CAS (openMSX cassette player): MSX-DOS 2 goes on after it
-CAS2TAPE=${CAS2TAPE:-/mnt/DataLinux/Projects/MSX/sdcard/SOFARUN/CAS2TAPE.COM}
+CAS2TAPE=${CAS2TAPE:-/mnt/DataLinux/Projects/MSX/MSXDrive/SOFARUN/CAS2TAPE.COM}
 # CAS2TAPE_FILE (environment): .CAS file recorded (default JIO-ROM.CAS); CAS2TAPE_END: time (s) of the end of the
 # recording at the latest (the FCB random block read gives the number of records read at the end of the file)
 setup_cas2tape() { # drive directory
