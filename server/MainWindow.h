@@ -63,6 +63,9 @@ public slots:
 
 protected:
     void        changeEvent(QEvent *_poEvent) override;
+#ifndef Q_OS_ANDROID
+    void        closeEvent(QCloseEvent *_poEvent) override;
+#endif
 
 private:
     void		vSetInterface(tdInterface _eInterface);
@@ -74,6 +77,9 @@ private:
     void		vLog(tdLogType _eLogType, const QString &_szMessage);
     void		vSetFrameColor(QFrame *_poFrame, int _iR, int _iG, int _iB);
     void		vSaveSettings();
+#ifndef Q_OS_ANDROID
+    void		vRestoreWindowPosition();
+#endif
     void        vAdjustScrollBars(QAbstractScrollArea *_poWidget);
     void		vUpdateLights();
     void        vUpdateDrivePathsTexts();

@@ -1,6 +1,10 @@
 #include <QSerialPortInfo>
 #include <QBluetoothLocalDevice>
 #include <QCoreApplication>
+#include <QTimer>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
 
 #include "InterfaceBluetoothSocket.h"
 
@@ -30,7 +34,11 @@ InterfaceBluetoothSocket::~InterfaceBluetoothSocket()
  */
 void InterfaceBluetoothSocket::onDeviceDiscovered(const QBluetoothDeviceInfo &_roInfo)
 {
-    if(bCompatible(_roInfo)) emit deviceDiscovered(_roInfo.name(), _roInfo.address().toString());
+    if(bCompatible(_roInfo))
+    {
+        m_aszFoundIDs += _roInfo.address().toString();
+        emit deviceDiscovered(_roInfo.name(), _roInfo.address().toString());
+    }
 }
 
 /*
@@ -160,6 +168,14 @@ void InterfaceBluetoothSocket::onReadyRead()
 void InterfaceBluetoothSocket::onConnected()
 {
     emit deviceConnected();
+
+    // Device renamed (AT+NAME): the system gives the old name (cache), and updates it just after the connection
+    QTimer::singleShot(3000, m_poBluetoothSocket, [this]()
+    {
+        QString szName = m_poBluetoothSocket->peerName();
+
+        if(!szName.isEmpty()) emit deviceDiscovered(szName, m_poBluetoothSocket->peerAddress().toString());
+    });
 }
 
 /*
@@ -261,6 +277,7 @@ void InterfaceBluetoothSocket::vScanDevices()
             }
         );
 
+        m_aszFoundIDs.clear();
         m_poDiscoveryAgent->start();
 
         emit log(eLogInfo, "Bluetooth discovery started...");
@@ -284,6 +301,21 @@ void InterfaceBluetoothSocket::onDiscoveryFinished()
 		delete m_poDiscoveryAgent;
 		m_poDiscoveryAgent = nullptr;
         emit log(eLogInfo, "Bluetooth discovery finished");
+
+#ifdef Q_OS_ANDROID
+        // Devices renamed: Android updates the names during the discovery, Qt does not signal it
+        QJniObject oAdapter = QJniObject::callStaticObjectMethod("android/bluetooth/BluetoothAdapter", "getDefaultAdapter",
+                                                                 "()Landroid/bluetooth/BluetoothAdapter;");
+
+        for(const QString &roID : std::as_const(m_aszFoundIDs))
+        {
+            QJniObject oDevice = oAdapter.callObjectMethod("getRemoteDevice", "(Ljava/lang/String;)Landroid/bluetooth/BluetoothDevice;",
+                                                           QJniObject::fromString(roID).object<jstring>());
+            QString    szName = oDevice.callObjectMethod("getName", "()Ljava/lang/String;").toString();
+
+            if(!szName.isEmpty()) emit deviceDiscovered(szName, roID);
+        }
+#endif
 	}
 }
 

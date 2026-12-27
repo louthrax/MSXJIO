@@ -1,5 +1,9 @@
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QDir>
+#include <QPointer>
 #include <QThread>
+#include <QThreadPool>
 
 #include "Server.h"
 #include "InterfaceSerialPort.h"
@@ -1416,8 +1420,41 @@ bool Server::bInsertMedia(const QString &_szPath)
         return true;
     }
 
-    if(!_szPath.isEmpty()) vLog(eLogError, "Media not found\n");
+    if(!_szPath.isEmpty()) vLog(eLogError, "Disk image not found: %s\n", _szPath.toUtf8().constData());
     return false;
+}
+
+/*
+ =======================================================================================================================
+    Directory served by a drive (empty: none). When it changes (startup, path validated in the window), it is read in
+    the background: a network directory (automount, sshfs, NFS) is mounted and connected before the first request of
+    the MSX, whose _LOGIN at boot would find it unreachable or too slow (boot without JIO drives: BASIC). A directory
+    that cannot be reached is not served: warning.
+ =======================================================================================================================
+ */
+void Server::vSetDrivePath(int _iDrive, const QString &_szPath)
+{
+    QString szPath = szNFSPathFromURL(_szPath);
+
+    if(szPath == m_szBDOSRootDir[_iDrive]) return;
+    m_szBDOSRootDir[_iDrive] = szPath;
+    if(szPath.isEmpty()) return;
+
+    QPointer<Server> poServer(this);        // the server can be gone when the reading ends
+
+    QThreadPool::globalInstance()->start([poServer, _iDrive, szPath, _szPath]()
+    {
+        bool bDir = QFileInfo(szPath).isDir();
+
+        if(bDir) QDir(szPath).entryList();  // directory read once: connection and cache of the network file system
+        QMetaObject::invokeMethod(qApp, [poServer, _iDrive, szPath, _szPath, bDir]()
+        {
+            if(!poServer || (poServer->m_szBDOSRootDir[_iDrive] != szPath)) return;     // path changed since
+            if(!bDir)
+                poServer->vLog(eLogWarning, "Drive %c: directory not found, not served: %s\n", 'A' + _iDrive,
+                               _szPath.toUtf8().constData());
+        }, Qt::QueuedConnection);
+    });
 }
 
 /*

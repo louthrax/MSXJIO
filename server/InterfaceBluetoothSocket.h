@@ -36,6 +36,7 @@ public slots:
 private:
     QBluetoothSocket                *m_poBluetoothSocket = nullptr;
     QBluetoothDeviceDiscoveryAgent	*m_poDiscoveryAgent = nullptr;
+    QStringList                     m_aszFoundIDs;
 
 #ifdef Q_OS_ANDROID
     bool                            m_bConnected = false;

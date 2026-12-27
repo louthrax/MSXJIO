@@ -94,7 +94,7 @@ public:
     void                vEjectMedia();
     Drive               &roDrive() { return m_oDrive; }
 
-    void                vSetDrivePath(int _iDrive, const QString &_szPath) { m_szBDOSRootDir[_iDrive] = szNFSPathFromURL(_szPath); }
+    void                vSetDrivePath(int _iDrive, const QString &_szPath);
     QString             szDrivePath(int _iDrive) const { return szNFSURLFromPath(m_szBDOSRootDir[_iDrive]); }
 
     QString             szGetServerInfo();

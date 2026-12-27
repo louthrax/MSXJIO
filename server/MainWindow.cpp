@@ -8,6 +8,9 @@
 #include <QClipboard>
 #include <QRegularExpression>
 #include <QGuiApplication>
+#include <QCloseEvent>
+#include <QCursor>
+#include <QScreen>
 #include <QDir>
 #include <QUrl>
 #ifdef Q_OS_ANDROID
@@ -211,6 +214,12 @@ MainWindow::MainWindow() :
         if(m_bLogFollow) poLogScrollBar->setValue(_iMaximum);
     });
     connect(m_poServer, &Server::log, this, &MainWindow::onLog);
+
+    // version, commit and date of the build (CMakeLists.txt), first line of the log
+#define STRINGIFY2(x) #x
+#define STRINGIFY(x) STRINGIFY2(x)
+    vLog(eLogInfo, QString("JIOServer %1 (%2, %3)\n").arg(STRINGIFY(BUILD_VERSION), QString(STRINGIFY(BUILD_HASH)).left(8),
+                                                         QString(STRINGIFY(BUILD_DATE)).replace('_', ' ')));
     connect(m_poServer, &Server::stateChanged, this, &MainWindow::onStateChanged);
     connect(m_poServer, &Server::deviceDiscovered, this, &MainWindow::onDeviceDiscovered);
     connect(m_poServer, &Server::dataReceived, this, &MainWindow::onDataReceived);
@@ -437,9 +446,48 @@ MainWindow::MainWindow() :
     vRequestAndroidPermissionsAndSetInterface(this);
 #else
     vSetInterface(m_eSelectedInterface);
-    restoreGeometry(m_poSettings->value("WindowGeometry").toByteArray());     // size and position of the last run
+    vRestoreWindowPosition();
 #endif
 }
+
+#ifndef Q_OS_ANDROID
+/*
+ =======================================================================================================================
+    Position of the last run, or else centered on the screen under the mouse (as in UnifiedNetworkRemote). The window
+    must be on its screen before being shown: else X11 creates it at (0, 0), maybe on a screen with another Qt scale
+    factor, and the window manager moves it to another screen keeping the size of that one. Only the position is kept: Qt
+    does not rescale a window dragged to a screen with another scale factor, so its size is only right when set at launch.
+ =======================================================================================================================
+ */
+void MainWindow::vRestoreWindowPosition()
+{
+    QPoint  oPosition = m_poSettings->value("WindowPosition").toPoint();
+
+    resize(size().expandedTo(minimumSizeHint()));
+
+    if(m_poSettings->contains("WindowPosition") && (QGuiApplication::screenAt(oPosition) != nullptr))
+    {
+        move(oPosition);
+    }
+    else
+    {
+        QScreen *poScreen = QGuiApplication::screenAt(QCursor::pos());
+
+        if(poScreen == nullptr) poScreen = QGuiApplication::primaryScreen();
+        move(poScreen->availableGeometry().center() - rect().center());
+    }
+}
+
+/*
+ =======================================================================================================================
+ =======================================================================================================================
+ */
+void MainWindow::closeEvent(QCloseEvent *_poEvent)
+{
+    if(isVisible()) m_poSettings->setValue("WindowPosition", pos());
+    QMainWindow::closeEvent(_poEvent);
+}
+#endif
 
 /*
  =======================================================================================================================
@@ -493,6 +541,7 @@ void MainWindow::onDeviceDiscovered(const QString &_roName, const QString &_roID
             if(_poItem->data(Qt::UserRole).toString() == _roID)
             {
                 bAlreadyExists = true;
+                if(_poItem->text() != _roName) _poItem->setText(_roName);       // device renamed
                 break;
             }
         }
@@ -507,10 +556,11 @@ void MainWindow::onDeviceDiscovered(const QString &_roName, const QString &_roID
             m_poUI->namesListWidget->addItem(_poItem);
         }
 
-        // Bluetooth device selected by its address (typed, settings of a previous version): its name is now known
+        // Bluetooth device renamed, or selected by its address (typed, settings of a previous version): its name is now known
         if((m_eSelectedInterface == eInterfaceBluetooth) && (_roID == m_oSelectedBlueToothID) && (_roName != m_oSelectedBlueToothName))
         {
             m_oSelectedBlueToothName = _roName;
+            m_poSettings->setValue("SelectedBlueToothName", m_oSelectedBlueToothName);
             if(!m_poUI->addressLineEdit->hasFocus()) vShowSelectedID();
         }
     }
@@ -612,7 +662,6 @@ void MainWindow::vSaveSettings()
 
 #ifndef Q_OS_ANDROID
     m_poSettings->setValue("SelectedInterface", m_eSelectedInterface);
-    m_poSettings->setValue("WindowGeometry", saveGeometry());
 #endif
     m_poSettings->sync();
 }
@@ -1038,6 +1087,10 @@ void MainWindow::vSetState(tdConnectionState _eCState)
         m_poUI->unlockPushButton->setEnabled(false);
         break;
     }
+
+    // Bluetooth: no device discovery while connecting or connected. Each connection attempt stops it (it disturbs the
+    // RFCOMM link: delays, lost bytes), a discovery during a connection slows the link down.
+    m_poUI->refreshPushButton->setEnabled((m_eSelectedInterface != eInterfaceBluetooth) || (_eCState == eCStateDisconnected));
 
 #ifdef Q_OS_ANDROID
     vSetLinkActive(_eCState == eCStateConnected);
