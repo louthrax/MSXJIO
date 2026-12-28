@@ -783,17 +783,16 @@ RetChanged:
         xor	a
         ret
 
-GetDriveMask:
-	push	hl
-	ld	hl,masks
+GetDriveMask:				; A = bit B (drive 0-7), E corrupted
 	ld	e,b
-	ld	d,0
-	add	hl,de
-	ld	a,(hl)
-	pop	hl
+	inc	e
+	xor	a
+	scf
+GetDriveMask_1:
+	rla
+	dec	e
+	jr	nz,GetDriveMask_1
 	ret
-
-masks:	db	0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80
 ENDIF
 
 ;********************************************************************************************************************************
@@ -851,7 +850,13 @@ vJIOTransmit2:
         inc	a
         jr	nz,TxCart
         ld	b,1			; bit 0: joystick port 1 pin 6
-TxPSG:  ld	a,15			; PSG register 15
+TxPSG:  ld	a,7			; PSG register 7: port B output (pins 6 to 8), port A input, whatever a game
+        out	($a0),a			; wrote there (port B input: no level on pin 6 of a real PSG)
+        in	a,($a2)
+        and	3Fh
+        or	80h
+        out	($a1),a
+        ld	a,15			; PSG register 15
         out	($a0),a
         in	a,($a2)
         ld	c,$a1

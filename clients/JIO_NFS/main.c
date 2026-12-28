@@ -919,6 +919,12 @@ bool bPrepareStubDos1()
         vError("Warm boot of MSXDOS.SYS not found (unknown version).\r\n", 1);
         return false;
     }
+    // The whole stub in page 3: the driver is mapped in page 2 while it runs
+    if ((unsigned int) g_pucDos1Top < 0xC000)
+    {
+        vError("No room for the driver in page 3.\r\n", 1);
+        return false;
+    }
     return true;
 }
 

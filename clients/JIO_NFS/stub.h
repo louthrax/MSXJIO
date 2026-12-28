@@ -20,8 +20,8 @@
 #define STUB_TX_BLOCKS      0x34
 #define STUB_DOS1           0x35
 #define STUB_BOUNCE         0x36
-#define STUB_BOUNCE_SIZE    64
-#define STUB_DPB            0x76
+#define STUB_BOUNCE_SIZE    32
+#define STUB_DPB            0x56
 
 #define DRIVER_BASE         0x8000
 #define DRIVER_STACK        0xC000

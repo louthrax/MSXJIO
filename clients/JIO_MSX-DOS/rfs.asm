@@ -161,6 +161,12 @@ RFS_CMD:	LD	(RFS_FUNC),A
 		CALL	K_BIOS
 		POP	IX
 J_RC1:		DI
+		LD	A,7			; PSG register 7: port B output (pins 6 to 8), port A input, whatever a game wrote
+		OUT	(0A0H),A		; there (port B input: no level on pin 6 of a real PSG, the request is lost)
+		IN	A,(0A2H)
+		AND	3FH
+		OR	80H
+		OUT	(0A1H),A
 		LD	HL,RFS_HDR+3		; flags of the header: sequence number of the request (not 0, except every
 		INC	(HL)			; 256 requests): a request sent again with the same number is not executed
 		LD	L,RFS_HDR & 0FFH	; again by the server (requests not sent again for now)

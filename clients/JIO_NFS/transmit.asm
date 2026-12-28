@@ -29,6 +29,12 @@ vJIOTransmit2:
                                 jr	nz,TransmitCart
                                 ld	b,1	; bit 0: joystick port 1 pin 6
 TransmitPSG:
+                                ld	a,7	; PSG register 7: port B output (pins 6 to 8), port A input, whatever a game wrote
+                                out	(0xa0),a	; there (port B input: no level on pin 6 of a real PSG)
+                                in	a,(0xa2)
+                                and	0x3f
+                                or	0x80
+                                out	(0xa1),a
                                 ld	a,15	; PSG register 15
                                 out	(0xa0),a
                                 in	a,(0xa2)
