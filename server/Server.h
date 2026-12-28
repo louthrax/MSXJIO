@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 #include <functional>
 #include <memory>
+#include <atomic>
 
 #include "ByteReader.h"
 #include "Interface.h"
@@ -182,6 +183,7 @@ private:
     void                vDOS_SELECT_DISK(unsigned char _ucDiskToSelect);
     void                vDOS_GET_LOGIN_VECTOR();
     unsigned char       ucLoginVector();
+    void                vCheckDrive(int _iDrive, bool _bWarn);
     void                vLOGIN_NFS();
     void                vDOS_CREATE_OR_DESTROY_RAMDISK(unsigned char _ucSegments);
     void                vDOS_GET_ALLOCATION_INFORMATION(unsigned char _ucDrive);
@@ -263,6 +265,9 @@ private:
     QSet<QString>                   m_oArchiveCleared;      // host files with the archive attribute reset by the MSX
                                                             // (no archive attribute on the host, kept while running)
     QString                         m_szBDOSRootDir[8] = { "", "", "", "", "", "", "", "" };
+    bool                            m_abDriveChecking[8] = {};      // reading in the background running
+    std::shared_ptr<std::atomic<int>> m_apoDriveCheck[8];           // its result for _LOGIN: -1 running, 0, 1
+    QElapsedTimer                   m_oLoginWaitLog;                // _LOGIN not answered: warning every few seconds
     QString                         m_szBDOSCurrentDir[8] = { "", "", "", "", "", "", "", "" };
     unsigned char                   m_ucCurrentPhysicalDrive = 0;
     QMap<quint32, QString>          m_oFindEntries;         // FIB find id -> host path of entry found

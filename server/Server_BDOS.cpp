@@ -3,6 +3,8 @@
 #include <QDateTime>
 #include <QStorageInfo>
 #include <QDirIterator>
+#include <QElapsedTimer>
+#include <QThread>
 
 #include "Server.h"
 #include "Find.h"
@@ -510,11 +512,69 @@ unsigned char Server::ucLoginVector()
     return ucLogin;
 }
 
-// Asked by the JIO MSX-DOS 2 ROM at its startup: 0 makes it boot from the disk image (preferred boot)
+/*
+    Asked by the JIO MSX-DOS 2 ROM at its startup: drives served (boot from the directories), or 0 (boot from the disk
+    image). Strict preferred boot, no fallback on the other one:
+    - directories: all the directories set must have been read (vCheckDrive, in the background): until then no answer,
+      the ROM sends _LOGIN again after its time-out ([ESC] on the MSX: no JIO drive). Never read here: a slow network
+      file system would delay the answer past the time-out, the requests sent again would each get an answer.
+    - disk image: no answer until a disk image is inserted (if directories are set; else 0: no JIO drive).
+    Directories preferred but none set: 0 (disk image, or no JIO drive).
+ */
 void Server::vDOS_GET_LOGIN_VECTOR()
 {
-    unsigned char ucLogin = bBootFromDirectories() ? ucLoginVector() : 0;
+    unsigned char   ucSet = 0;
+    unsigned char   ucLogin;
+    QStringList     aszWaiting;
 
+    // directories read again (a network file system woken up, or gone since), the answer within 300 ms: the ROM
+    // waits about 1 s
+    for(int i = 0; i < 8; i++)
+        if(!bIsRamDrive(i) && !m_szBDOSRootDir[i].isEmpty() && (m_eBootMode == eBootDirectories)) vCheckDrive(i, false);
+
+    QElapsedTimer oWait;
+
+    oWait.start();
+    for(int i = 0; i < 8; i++)
+    {
+        if(bIsRamDrive(i)) { ucSet |= 1 << i; continue; }
+        if(m_szBDOSRootDir[i].isEmpty()) continue;
+        ucSet |= 1 << i;
+        if(m_eBootMode != eBootDirectories) continue;
+
+        std::shared_ptr<std::atomic<int>> poResult = m_apoDriveCheck[i];
+
+        while(poResult && (poResult->load() < 0) && (oWait.elapsed() < 300)) QThread::msleep(5);
+        if(!poResult || (poResult->load() != 1))
+            aszWaiting += QString("%1: %2").arg(QChar('A' + i)).arg(szNFSURLFromPath(m_szBDOSRootDir[i]));
+    }
+
+    bool    bImage = m_oDrive.uiPartitionCount() != 0;
+    QString szWaiting;
+
+    if(m_eBootMode == eBootDirectories)
+    {
+        if(ucSet && !aszWaiting.isEmpty()) szWaiting = aszWaiting.join(", ");
+        ucLogin = ucSet;            // 0 without directories set: disk image (or no JIO drive)
+    }
+    else
+    {
+        if(!bImage && ucSet) szWaiting = "a disk image";
+        ucLogin = 0;
+    }
+
+    if(!szWaiting.isEmpty())
+    {
+        if(!m_oLoginWaitLog.isValid() || (m_oLoginWaitLog.elapsed() >= 5000))
+        {
+            vLog(eLogWarning, "Boot: waiting for %s ([ESC] on the MSX: boot without JIO drives)\n",
+                 szWaiting.toUtf8().constData());
+            m_oLoginWaitLog.start();
+        }
+        return;                     // no answer: the ROM asks again
+    }
+
+    m_oLoginWaitLog.invalidate();
     vLog(eLogBDOSDetails, "Drives: %02Xh%s\n", ucLogin, ucLogin ? "" : " (boot from the disk image)");
     vBDOSAnswer(&ucLogin, sizeof(ucLogin));
 }

@@ -1428,8 +1428,7 @@ bool Server::bInsertMedia(const QString &_szPath)
  =======================================================================================================================
     Directory served by a drive (empty: none). When it changes (startup, path validated in the window), it is read in
     the background: a network directory (automount, sshfs, NFS) is mounted and connected before the first request of
-    the MSX, whose _LOGIN at boot would find it unreachable or too slow (boot without JIO drives: BASIC). A directory
-    that cannot be reached is not served: warning.
+    the MSX. A directory that cannot be read: warning. The answer to _LOGIN waits for this reading (strict boot).
  =======================================================================================================================
  */
 void Server::vSetDrivePath(int _iDrive, const QString &_szPath)
@@ -1438,21 +1437,46 @@ void Server::vSetDrivePath(int _iDrive, const QString &_szPath)
 
     if(szPath == m_szBDOSRootDir[_iDrive]) return;
     m_szBDOSRootDir[_iDrive] = szPath;
-    if(szPath.isEmpty()) return;
+    m_apoDriveCheck[_iDrive].reset();      // result of the previous path
+    if(!szPath.isEmpty()) vCheckDrive(_iDrive, true);
+}
 
-    QPointer<Server> poServer(this);        // the server can be gone when the reading ends
+/*
+ =======================================================================================================================
+    Reads the directory of a drive in a thread (a network file system can block for a long time), result in
+    m_apoDriveCheck (_LOGIN). _bWarn: warning if it cannot be read.
+ =======================================================================================================================
+ */
+void Server::vCheckDrive(int _iDrive, bool _bWarn)
+{
+    QString             szPath = m_szBDOSRootDir[_iDrive];
+    QString             szURL = szNFSURLFromPath(szPath);
+    QPointer<Server>    poServer(this);        // the server can be gone when the reading ends
 
-    QThreadPool::globalInstance()->start([poServer, _iDrive, szPath, _szPath]()
+    if(m_abDriveChecking[_iDrive] || szPath.isEmpty()) return;
+    m_abDriveChecking[_iDrive] = true;
+
+    std::shared_ptr<std::atomic<int>> poResult = std::make_shared<std::atomic<int>>(-1);
+
+    m_apoDriveCheck[_iDrive] = poResult;
+    QThreadPool::globalInstance()->start([poServer, _iDrive, szPath, szURL, _bWarn, poResult]()
     {
         bool bDir = QFileInfo(szPath).isDir();
 
         if(bDir) QDir(szPath).entryList();  // directory read once: connection and cache of the network file system
-        QMetaObject::invokeMethod(qApp, [poServer, _iDrive, szPath, _szPath, bDir]()
+        poResult->store(bDir ? 1 : 0);
+        QMetaObject::invokeMethod(qApp, [poServer, _iDrive, szPath, szURL, _bWarn, bDir]()
         {
-            if(!poServer || (poServer->m_szBDOSRootDir[_iDrive] != szPath)) return;     // path changed since
-            if(!bDir)
+            if(!poServer) return;
+            poServer->m_abDriveChecking[_iDrive] = false;
+            if(poServer->m_szBDOSRootDir[_iDrive] != szPath)        // path changed since: read the new one
+            {
+                if(!poServer->m_szBDOSRootDir[_iDrive].isEmpty()) poServer->vCheckDrive(_iDrive, true);
+                return;
+            }
+            if(!bDir && _bWarn)
                 poServer->vLog(eLogWarning, "Drive %c: directory not found, not served: %s\n", 'A' + _iDrive,
-                               _szPath.toUtf8().constData());
+                               szURL.toUtf8().constData());
         }, Qt::QueuedConnection);
     });
 }
