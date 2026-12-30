@@ -8,6 +8,23 @@
 
 #include "InterfaceBluetoothSocket.h"
 
+#ifdef JIO_RAW_RFCOMM
+#include <QLocalSocket>
+#include <QSocketNotifier>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <errno.h>
+#include <string.h>
+
+// <bluetooth/rfcomm.h> (not in the build image): struct sockaddr_rc, address in little endian
+struct tdSockAddrRfcomm
+{
+    sa_family_t m_uiFamily = 31;    // AF_BLUETOOTH
+    uint8_t     m_aucAddress[6];
+    uint8_t     m_ucChannel = 1;    // channel of the serial modules (HC-05, HC-06...)
+};
+#endif
+
 /*
  =======================================================================================================================
  =======================================================================================================================
@@ -68,9 +85,9 @@ bool InterfaceBluetoothSocket::bCompatible(const QBluetoothDeviceInfo &_roInfo)
  */
 void InterfaceBluetoothSocket::vWrite(QByteArray &_racData)
 {
-	if(m_poBluetoothSocket && m_poBluetoothSocket->isOpen())
+	if(m_poDevice && m_poDevice->isOpen())
 	{
-		m_poBluetoothSocket->write(_racData);
+		m_poDevice->write(_racData);
 	}
     else
     {
@@ -84,8 +101,13 @@ void InterfaceBluetoothSocket::vWrite(QByteArray &_racData)
  */
 void InterfaceBluetoothSocket::vConnectDevice(const QString &_roID)
 {
+#ifdef JIO_RAW_RFCOMM
+    // attempt in progress to the same device (the retries come every 15 s, paging takes up to about 30 s): kept
+    if(m_poRfcommNotifier && (m_szRfcommID == _roID)) return;
+#endif
 	vDisconnectDevice();
 	delete m_poBluetoothSocket;
+	m_poDevice = m_poBluetoothSocket = nullptr;
 
     // A device discovery (inquiry) on the adapter disturbs the RFCOMM connection (delays, lost bytes): stopped
     if (m_poDiscoveryAgent)
@@ -96,7 +118,10 @@ void InterfaceBluetoothSocket::vConnectDevice(const QString &_roID)
         emit log(eLogInfo, "Bluetooth discovery stopped (connection to the device)");
     }
 
-	m_poBluetoothSocket = new QBluetoothSocket(QBluetoothServiceInfo::RfcommProtocol);
+#ifdef JIO_RAW_RFCOMM
+    vConnectRfcomm(_roID);
+#else
+	m_poDevice = m_poBluetoothSocket = new QBluetoothSocket(QBluetoothServiceInfo::RfcommProtocol);
 
     if (m_poBluetoothSocket)
     {
@@ -114,6 +139,7 @@ void InterfaceBluetoothSocket::vConnectDevice(const QString &_roID)
     {
         emit log(eLogError, "Unable to create Bluetooth socket");
     }
+#endif
 }
 
 /*
@@ -131,6 +157,19 @@ void InterfaceBluetoothSocket::vDisconnectDevice()
  */
 void InterfaceBluetoothSocket::vDisconnectDevice2()
 {
+#ifdef JIO_RAW_RFCOMM
+    delete m_poRfcommNotifier;
+    m_poRfcommNotifier = nullptr;
+    if(m_iRfcommFd >= 0) ::close(m_iRfcommFd);
+    m_iRfcommFd = -1;
+    if(m_poDevice)
+    {
+        m_poDevice->disconnect(this);   // no deviceDisconnected for a disconnection asked
+        m_poDevice->close();
+        m_poDevice->deleteLater();
+        m_poDevice = nullptr;
+    }
+#endif
 	if(m_poBluetoothSocket)
 	{
 		if(m_poBluetoothSocket->isOpen())
@@ -138,7 +177,7 @@ void InterfaceBluetoothSocket::vDisconnectDevice2()
 			m_poBluetoothSocket->close();
 			m_poBluetoothSocket->disconnectFromService();
 			delete m_poBluetoothSocket;
-			m_poBluetoothSocket = nullptr;
+			m_poDevice = m_poBluetoothSocket = nullptr;
 		}
 	}
 }
@@ -149,7 +188,7 @@ void InterfaceBluetoothSocket::vDisconnectDevice2()
  */
 QByteArray InterfaceBluetoothSocket::acReadAll()
 {
-	return(m_poBluetoothSocket && m_poBluetoothSocket->isOpen()) ? m_poBluetoothSocket->readAll() : QByteArray();
+	return(m_poDevice && m_poDevice->isOpen()) ? m_poDevice->readAll() : QByteArray();
 }
 
 /*
@@ -281,7 +320,7 @@ void InterfaceBluetoothSocket::vScanDevices()
         m_poDiscoveryAgent->start();
 
         emit log(eLogInfo, "Bluetooth discovery started...");
-        if (m_poBluetoothSocket && (m_poBluetoothSocket->state() == QBluetoothSocket::SocketState::ConnectedState))
+        if (m_poDevice && m_poDevice->isOpen())
             emit log(eLogWarning, "The connection to the MSX is slowed down during the discovery (errors possible)");
     }
     else
@@ -325,6 +364,9 @@ void InterfaceBluetoothSocket::onDiscoveryFinished()
  */
 QString InterfaceBluetoothSocket::oGetName()
 {
+#ifdef JIO_RAW_RFCOMM
+    if(m_poDevice) return m_szRfcommID + "\n  Socket Type: RFCOMM\n  Remote Port: 1";
+#endif
 	if(!m_poBluetoothSocket) return "";
 
 	/*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
@@ -351,5 +393,71 @@ QString InterfaceBluetoothSocket::oGetName()
  */
 qint64 InterfaceBluetoothSocket::uiBytesAvailable()
 {
-    return m_poBluetoothSocket ? m_poBluetoothSocket->bytesAvailable() : 0;
+    return m_poDevice ? m_poDevice->bytesAvailable() : 0;
 }
+
+#ifdef JIO_RAW_RFCOMM
+/*
+ =======================================================================================================================
+    Linux: RFCOMM socket connected without SDP (see InterfaceBluetoothSocket.h). Asynchronous (paging the device takes
+    up to about 30 s): result in vRfcommConnectDone.
+ =======================================================================================================================
+ */
+void InterfaceBluetoothSocket::vConnectRfcomm(const QString &_roID)
+{
+    /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+    quint64             ulAddress = QBluetoothAddress(_roID).toUInt64();
+    tdSockAddrRfcomm    oAddress;
+    /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+
+    for(int i = 0; i < 6; i++) oAddress.m_aucAddress[i] = (uint8_t) (ulAddress >> (8 * i));
+    m_szRfcommID = _roID;
+    m_iRfcommFd = ::socket(oAddress.m_uiFamily, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 3 /* BTPROTO_RFCOMM */);
+    if((m_iRfcommFd < 0) || ((::connect(m_iRfcommFd, (struct sockaddr *) &oAddress, sizeof(oAddress)) < 0) && (errno != EINPROGRESS)))
+    {
+        emit log(eLogError, "Bluetooth connection to " + _roID + " failed: " + strerror(errno));
+        vDisconnectDevice2();
+        return;
+    }
+
+    m_poRfcommNotifier = new QSocketNotifier(m_iRfcommFd, QSocketNotifier::Write, this);
+    connect(m_poRfcommNotifier, &QSocketNotifier::activated, this, &InterfaceBluetoothSocket::vRfcommConnectDone);
+}
+
+/*
+ =======================================================================================================================
+    Connection ended (socket writable): connected, or the error of the connection
+ =======================================================================================================================
+ */
+void InterfaceBluetoothSocket::vRfcommConnectDone()
+{
+    /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+    int         iError = 0;
+    socklen_t   uiLength = sizeof(iError);
+    /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+
+    m_poRfcommNotifier->setEnabled(false);
+    m_poRfcommNotifier->deleteLater();      // in its signal
+    m_poRfcommNotifier = nullptr;
+
+    if(::getsockopt(m_iRfcommFd, SOL_SOCKET, SO_ERROR, &iError, &uiLength) < 0) iError = errno;
+    if(!iError)
+    {
+        QLocalSocket *poSocket = new QLocalSocket(this);   // as Qt does with the socket given by bluetoothd
+
+        if(poSocket->setSocketDescriptor(m_iRfcommFd))
+        {
+            m_iRfcommFd = -1;               // owned by the socket
+            m_poDevice = poSocket;
+            connect(poSocket, &QLocalSocket::readyRead, this, &InterfaceBluetoothSocket::onReadyRead);
+            connect(poSocket, &QLocalSocket::disconnected, this, &InterfaceBluetoothSocket::onDisconnected);
+            emit deviceConnected();
+            return;
+        }
+        delete poSocket;
+        iError = EIO;
+    }
+    emit log(eLogError, "Bluetooth connection to " + m_szRfcommID + " failed: " + strerror(iError));
+    vDisconnectDevice2();
+}
+#endif

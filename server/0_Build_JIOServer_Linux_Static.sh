@@ -29,10 +29,12 @@ BUILD_DIR="/mnt/DataLinux/Tmp/$PACKAGE"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR" "$SCRIPT_DIR/0_Builds"
 
+# /etc/localtime: build date (CMakeLists.txt) in local time, the images are in UTC
 docker run --rm --platform "$PLATFORM" -u "$(id -u):$(id -g)" \
   -e HOME=/tmp -e SRC_DIR="$SRC_DIR" -e TARGET="$TARGET" \
   --mount type=bind,src="$REPO_DIR",dst=/src \
   --mount type=bind,src="$BUILD_DIR",dst=/build \
+  --mount type=bind,src=/etc/localtime,dst=/etc/localtime,readonly \
   -w /build "$IMAGE" bash -lc '
     set -e
     cmake -G Ninja -S "$SRC_DIR" -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/qt/install

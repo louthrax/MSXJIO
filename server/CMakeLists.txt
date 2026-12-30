@@ -39,6 +39,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND QT_CORE_TYPE STREQUAL "STATIC_LIBRARY"
   set(CMAKE_FIND_LIBRARY_SUFFIXES .a)
 endif()
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Bluetooth SerialPort Multimedia)
+# Linux: RFCOMM socket opened by InterfaceBluetoothSocket (QLocalSocket on its descriptor)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+  find_package(Qt6 REQUIRED COMPONENTS Network)
+  set(JIO_LINUX_NETWORK Qt6::Network)
+endif()
 
 # Build metadata (MainCLI.cpp stringizes BUILD_VERSION; all three mirror the .pro defines)
 execute_process(COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR} rev-parse HEAD
@@ -92,7 +97,7 @@ else()
 endif()
 target_include_directories(JIOServer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(JIOServer PRIVATE
-  Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Bluetooth Qt6::SerialPort Qt6::Multimedia)
+  Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Bluetooth Qt6::SerialPort Qt6::Multimedia ${JIO_LINUX_NETWORK})
 target_compile_definitions(JIOServer PRIVATE
   BUILD_DATE=${JIO_DATE} BUILD_HASH=${JIO_HASH} BUILD_VERSION=${JIO_VERSION})
 set_target_properties(JIOServer PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
@@ -107,7 +112,7 @@ add_executable(JIOServerCLI
   ${CORE_SOURCES}
   MainCLI.cpp)
 target_include_directories(JIOServerCLI PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(JIOServerCLI PRIVATE Qt6::Core Qt6::Bluetooth Qt6::SerialPort)
+target_link_libraries(JIOServerCLI PRIVATE Qt6::Core Qt6::Bluetooth Qt6::SerialPort ${JIO_LINUX_NETWORK})
 target_compile_definitions(JIOServerCLI PRIVATE
   BUILD_DATE=${JIO_DATE} BUILD_HASH=${JIO_HASH} BUILD_VERSION=${JIO_VERSION})
 set_target_properties(JIOServerCLI PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)

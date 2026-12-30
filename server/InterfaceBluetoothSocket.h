@@ -7,6 +7,13 @@
 
 #include "Interface.h"
 
+// Linux: Qt connects through bluetoothd, whose SDP search fails on the serial modules (HC-05...): "No SDP records
+// found", connected then disconnected at once. The RFCOMM socket is opened directly on channel 1 instead.
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#define JIO_RAW_RFCOMM
+class QSocketNotifier;
+#endif
+
 class InterfaceBluetoothSocket : public Interface
 {
     Q_OBJECT
@@ -34,7 +41,15 @@ public slots:
     void onError(QBluetoothSocket::SocketError _eError);
 
 private:
+#ifdef JIO_RAW_RFCOMM
+    QSocketNotifier                 *m_poRfcommNotifier = nullptr;  // connection in progress on m_iRfcommFd
+    int                             m_iRfcommFd = -1;
+    QString                         m_szRfcommID;
+    void vConnectRfcomm(const QString &_roID);
+    void vRfcommConnectDone();
+#endif
     QBluetoothSocket                *m_poBluetoothSocket = nullptr;
+    QIODevice                       *m_poDevice = nullptr;          // connection: m_poBluetoothSocket, or Linux RFCOMM socket
     QBluetoothDeviceDiscoveryAgent	*m_poDiscoveryAgent = nullptr;
     QStringList                     m_aszFoundIDs;
 

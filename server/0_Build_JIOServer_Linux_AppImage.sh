@@ -35,10 +35,12 @@ mkdir -p "$BUILD_DIR" "$SCRIPT_DIR/0_Builds"
 # Wayland, when the Qt of the image has it: its platform plugins, and the wayland-egl client buffer
 # integration (OpenGL contexts on Wayland), which linuxdeploy-plugin-qt only deploys for Wayland
 # compositors: copied, its dependencies deployed by linuxdeploy (--deploy-deps-only).
+# /etc/localtime: build date (CMakeLists.txt) in local time, the images are in UTC
 docker run --rm --platform "$PLATFORM" -u "$(id -u):$(id -g)" \
   -e HOME=/tmp -e SRC_DIR="$SRC_DIR" -e TARGET="$TARGET" -e DESKTOP_FILE="$DESKTOP_FILE" -e ICON="$ICON" -e NAME="$NAME" \
   --mount type=bind,src="$REPO_DIR",dst=/src \
   --mount type=bind,src="$BUILD_DIR",dst=/build \
+  --mount type=bind,src=/etc/localtime,dst=/etc/localtime,readonly \
   -w /build "$IMAGE" bash -lc '
     set -e
     cmake -G Ninja -S "$SRC_DIR" -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/qt/install
