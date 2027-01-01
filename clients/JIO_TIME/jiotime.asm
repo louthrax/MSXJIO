@@ -4,13 +4,15 @@
 ; (COMMAND_DATE_TIME, see msxjio_protocol_specification.md)
 ;
 ; Works with MSX-DOS 1 and MSX-DOS 2 (_SDATE and _STIME), whatever the mode of the
-; server (disk image or directories). On turbo R, the transfer is done in Z80 mode.
-; Usage: JIOTIME [J1|J2|C[<port>]]
+; server (disk image or directories). On turbo R, the serial transfer is done in Z80 mode.
+; Usage: JIOTIME [J1|J2|C[<port>]|U<a.b.c.d>[:<port>]]
 ;   (none)     automatic: JIO cartridge (if its I/O register is found), joystick port 2, joystick port 1, one
 ;              request on each until the server answers (the joystick ports can not be detected otherwise)
 ;   J1, J2     joystick port 1 or 2
 ;   C          JIO cartridge (herraa1/msx-jio-cart-v1), port detected
 ;   C<port>    JIO cartridge at this I/O port (hex: 00, 20 or 30)
+;   U<a.b.c.d>[:<port>]  network: server at this IP address (TCP port 1985 by default), through the TCP/IP UNAPI
+;              implementation in ROM (GR8NET, DenYoNet...), common/unapi_tcp.asm
 ; 115K2 transmit/receive routines based on code by Nyyrikki (clients/JIO_NFS)
 ; ------------------------------------------------------------------------------
 
@@ -21,6 +23,10 @@ EXPTBL		equ	0FCC1h
 MSXVER		equ	002Dh		; main ROM: MSX version (3 = turbo R)
 CHGCPU		equ	0180h
 GETCPU		equ	0183h
+HOKVLD		equ	0FB20h		; bit 0: EXTBIO hook set
+EXTBIO		equ	0FFCAh
+ARG		equ	0F847h
+UNAPI_PORT	equ	1985		; default TCP port of the server
 
 TRIES		equ	3		; tries before "no answer" (time-out about 1 s each), serial line given
 
@@ -45,6 +51,8 @@ INCLUDE "../../common/drv_jio.inc"
 		and	0DFh			; upper case
 		cp	'J'
 		jr	z,ParseJoystick
+		cp	'U'
+		jp	z,ParseNet
 		cp	'C'
 		jp	nz,Usage
 		inc	hl
@@ -186,7 +194,7 @@ Received:	pop	hl
 		or	a
 		call	nz,PrintLine
 
-		ld	hl,(A_YEAR)
+SetDateTime:	ld	hl,(A_YEAR)
 		ld	a,(A_MONTH)
 		ld	d,a
 		ld	a,(A_DAY)
@@ -253,6 +261,238 @@ Invalid:	ld	de,MSG_INVALID
 
 Usage:		ld	de,MSG_USAGE
 		jp	PrintString
+
+; ------------------------------------------------------------------------------
+; Network: U<a.b.c.d>[:<port>] (HL at the U)
+; ------------------------------------------------------------------------------
+ParseNet:	inc	hl
+		ld	ix,NetIP
+		ld	b,4
+PNet_Ip:	call	ParseNum
+		jp	c,Usage
+		ld	a,d
+		or	a
+		jp	nz,Usage		; over 255
+		ld	(ix+0),e
+		inc	ix
+		dec	b
+		jr	z,PNet_Port
+		ld	a,(hl)
+		cp	'.'
+		jp	nz,Usage
+		inc	hl
+		jr	PNet_Ip
+PNet_Port:	ld	de,UNAPI_PORT
+		ld	a,(hl)
+		cp	':'
+		jr	nz,PNet_End
+		inc	hl
+		call	ParseNum
+		jp	c,Usage
+		ld	a,d
+		or	e
+		jp	z,Usage			; port 0
+PNet_End:	ld	a,d			; big endian
+		ld	(NetPort),a
+		ld	a,e
+		ld	(NetPort+1),a
+		call	SkipSpaces
+		jp	nz,Usage
+
+		call	NetFind
+		jr	nc,NetFound
+		ld	de,MSG_NO_UNAPI
+		jp	PrintString
+NetFound:	ld	hl,COMMAND
+		ld	de,COMMAND_END-COMMAND
+		call	NetTx
+		ld	a,(NetConn)
+		or	a
+		jr	nz,NetSent
+		ld	de,MSG_NO_CONN
+		jp	PrintString
+NetSent:	ld	hl,ANSWER
+		ld	de,ANSWER_END-ANSWER
+		call	NetRx
+		push	af
+		ld	a,TCPIP_TCP_ABORT	; connection closed (the server waits for the next one)
+		call	UnapiConn
+		pop	af
+		or	a
+		jp	nz,SetDateTime
+		ld	de,MSG_NO_ANSWER
+		jp	PrintString
+
+; Decimal number at HL: DE = value, HL after it. Cx: no digit, or over 65535
+ParseNum:	ld	de,0
+		ld	c,0			; digits
+PNum_Loop:	ld	a,(hl)
+		sub	'0'
+		cp	10
+		jr	nc,PNum_End
+		push	hl
+		ld	h,d
+		ld	l,e
+		add	hl,hl
+		jr	c,PNum_Over
+		add	hl,hl
+		jr	c,PNum_Over
+		add	hl,de
+		jr	c,PNum_Over
+		add	hl,hl
+		jr	c,PNum_Over
+		ld	e,a
+		ld	d,0
+		add	hl,de
+		jr	c,PNum_Over
+		ex	de,hl
+		pop	hl
+		inc	hl
+		inc	c
+		jr	PNum_Loop
+PNum_Over:	pop	hl
+		scf
+		ret
+PNum_End:	ld	a,c
+		cp	1			; Cx: no digit
+		ret
+
+; First TCP/IP UNAPI implementation (EXTBIO, DE = 2222H, name in ARG), in ROM: its slot and entry in Unapi, shown.
+; Cx: none (or only in RAM).
+NetFind:	ld	a,(HOKVLD)
+		rrca
+		ccf
+		ret	c			; no EXTBIO
+		ld	hl,TCPIP_NAME
+		ld	de,ARG
+		ld	bc,7
+		ldir
+		xor	a
+		ld	b,a
+		ld	de,2222h
+		call	EXTBIO
+		ld	a,b
+		or	a
+		scf
+		ret	z			; none
+		ld	a,1
+		ld	de,2222h
+		call	EXTBIO			; A = slot, B = segment (FFH: ROM), HL = entry
+		inc	b
+		scf
+		ret	nz			; in a mapper segment
+		ld	(UnapiSlot),a
+		ld	(UnapiAddr),hl
+		ld	de,MSG_NET
+		call	PrintString
+		ld	ix,NetIP
+		ld	b,4
+NF_Ip:		push	bc
+		push	ix
+		ld	l,(ix+0)
+		ld	h,0
+		call	PrintDec
+		pop	ix
+		pop	bc
+		inc	ix
+		dec	b
+		jr	z,NF_Port
+		push	bc
+		push	ix
+		ld	a,'.'
+		call	PrintChar
+		pop	ix
+		pop	bc
+		jr	NF_Ip
+NF_Port:	ld	a,':'
+		call	PrintChar
+		ld	a,(NetPort)
+		ld	h,a
+		ld	a,(NetPort+1)
+		ld	l,a
+		call	PrintDec
+		ld	de,MSG_CRLF
+		call	PrintString
+		or	a
+		ret
+
+; Print HL in decimal, without leading zeros
+PrintDec:	ld	ix,POW5
+		ld	b,0			; digit printed
+PDec_Pow:	ld	e,(ix+0)
+		ld	d,(ix+1)
+		ld	a,'0'
+PDec_Sub:	or	a
+		sbc	hl,de
+		jr	c,PDec_Digit
+		inc	a
+		jr	PDec_Sub
+PDec_Digit:	add	hl,de
+		ld	c,a
+		ld	a,e
+		dec	a
+		or	d
+		jr	z,PDec_Out		; last digit: always
+		ld	a,c
+		cp	'0'
+		jr	nz,PDec_Out
+		inc	b
+		dec	b
+		jr	z,PDec_Next
+PDec_Out:	push	hl
+		push	ix
+		push	bc
+		ld	a,c
+		call	PrintChar
+		pop	bc
+		pop	ix
+		pop	hl
+		ld	b,1
+		ld	a,(ix+0)
+		dec	a
+		or	(ix+1)
+		ret	z
+PDec_Next:	inc	ix
+		inc	ix
+		jr	PDec_Pow
+
+; ------------------------------------------------------------------------------
+; Network link (common/unapi_tcp.asm): the program and its data are in page 0, seen by the implementation (in ROM,
+; page 1): no bounce buffer
+; ------------------------------------------------------------------------------
+B_SYNC		equ	0
+B_ZERO		equ	1
+B_DATA		equ	0
+B_PARAMS	equ	0
+B_DROP		equ	0
+DROP_SIZE	equ	NET_BUF_SIZE
+NET_BUF_SIZE	equ	64
+NET_BOUNCE	equ	0
+
+; BC = min(NetLeft, DE), HL = NetData
+NetBlock:	ld	bc,(NetLeft)
+		call	MinBC
+		ld	hl,(NetData)
+		ret
+
+MACRO NET_UNBLOCK
+ENDM
+
+MACRO NET_BUF_HL off
+		ld	hl,NetBuf+off
+ENDM
+
+INCLUDE "../../common/unapi_tcp.asm"
+
+Unapi:		rst	30h			; UNAPI call (CALLF), A = function
+UnapiSlot:	defb	0
+UnapiAddr:	defw	0
+		ret
+NetIP:		defs	4,0
+NetPort:	defw	0			; big endian
+NetConn:	defb	0			; connection number (0: none)
+NetBuf:		defs	NET_BUF_SIZE,0
+TCPIP_NAME:	defb	"TCP/IP",0
 
 ; Print the serial line (_JioPort)
 PrintLine:	ld	a,(_JioPort)
@@ -431,6 +671,7 @@ CPU_MODE:	defb	0
 
 POW4:		defw	1000,100
 POW2:		defw	10,1
+POW5:		defw	10000,1000,100,10,1
 
 MSG_TITLE:	defb	"JIOTIME: JIO server clock",13,10,"$"
 MSG_SET:	defb	"Date and time set:",13,10,"$"
@@ -442,8 +683,12 @@ MSG_PORT_END:	defb	"H",13,10,"$"
 MSG_NO_CART:	defb	"JIO cartridge not found (IOSEL switches: 00, 20 or 30)",13,10,"$"
 MSG_JOY1:	defb	"Joystick port 1",13,10,"$"
 MSG_JOY2:	defb	"Joystick port 2",13,10,"$"
-MSG_USAGE:	defb	"Usage: JIOTIME [J1|J2|C[<port>]]",13,10
+MSG_NET:	defb	"Network: $"
+MSG_NO_UNAPI:	defb	"No TCP/IP UNAPI implementation in ROM",13,10,"$"
+MSG_NO_CONN:	defb	"No connection to the JIO server",13,10,"$"
+MSG_USAGE:	defb	"Usage: JIOTIME [J1|J2|C[<port>]|U<ip>[:<port>]]",13,10
 		defb	"  (none)     automatic: JIO cartridge, joystick port 2, joystick port 1",13,10
 		defb	"  J1, J2     joystick port 1 or 2",13,10
 		defb	"  C          JIO cartridge instead of joystick port 2 (port detected)",13,10
-		defb	"  C<port>    JIO cartridge at this I/O port (hex: 00, 20 or 30)",13,10,"$"
+		defb	"  C<port>    JIO cartridge at this I/O port (hex: 00, 20 or 30)",13,10
+		defb	"  U<a.b.c.d>[:<port>]  network (TCP/IP UNAPI), server port 1985 by default",13,10,"$"

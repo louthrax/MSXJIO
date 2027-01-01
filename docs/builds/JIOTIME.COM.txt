@@ -2,8 +2,11 @@ JIOTIME.COM - Date and time of the MSX from the host
 
 MSX-DOS program: sets the date and time of the MSX (its clock chip on MSX2 and above) from JIOServer.
 
-  JIOTIME [J1|J2|C[<port>]]
+  JIOTIME [J1|J2|C[<port>]|U<a.b.c.d>[:<port>]]
 
 Serial line: found automatically (JIO cartridge, joystick port 2, joystick port 1), or forced with J1, J2 (joystick
 port), C (JIO cartridge, port detected) or C00, C20, C30 (cartridge at this I/O port). Can be put in AUTOEXEC.BAT. Works
 with the serial line of the JIO cartridge when its ROM is disabled (ROMDIS switch).
+
+Network: U<a.b.c.d>[:<port>] asks the server at this IP address (TCP port 1985 by default) through the TCP/IP UNAPI
+implementation in ROM (GR8NET, DenYoNet...), e.g. JIOTIME U192.168.1.10.

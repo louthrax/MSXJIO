@@ -1,8 +1,9 @@
 ; ------------------------------------------------------------------------------
 ; unapi_tcp.asm
 ; TCP link with the server through a TCP/IP UNAPI implementation (GR8NET firmware...), shared by the network code of
-; JIO.COM (clients/JIO_NFS/unapiseg.asm) and of JIO-ROM.COM (clients/JIO_ROM/netrom.asm). Stream of the TCP link of
-; the server: FFH bytes, F0H sync, data, and the 00H window update byte (see RxWindow).
+; JIO.COM (clients/JIO_NFS/unapiseg.asm), of JIO-ROM.COM (clients/JIO_ROM/netrom.asm) and of JIOTIME.COM
+; (clients/JIO_TIME/jiotime.asm). Stream of the TCP link of the server: FFH bytes, F0H sync, data, and the 00H window
+; update byte (see RxWindow).
 ;
 ; The including file gives:
 ;   Unapi               UNAPI call, A = function (CALLF or direct call of the implementation)
