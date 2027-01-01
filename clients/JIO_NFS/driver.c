@@ -139,111 +139,191 @@ __endasm;
 
 /*
  =======================================================================================================================
-    Routines of the stub (stub.h): jump to stub + offset, registers kept
+    Routines of the link, set by vLinkPrepare for the function being handled: jumps to the serial routines (below,
+    and serialseg.asm) or to the entries of the network stub (STUB_TRANSMIT... of the UNAPI build, same order).
+    HL = data, DE = size; receive: A = 1 received, 0 time-out. IX and IY kept.
  =======================================================================================================================
  */
-static void vStubTransmit(void *_pvSource, unsigned int _uiSize) __naked
+#define LINK_ROUTINES 6
+
+void vLinkTransmit(const void *_pvSource, unsigned int _uiSize);
+bool bLinkReceive(void *_pvDestination, unsigned int _uiSize);
+void vLinkTpaTransmit(const void *_pvSource, unsigned int _uiSize);     // data of the TPA in page 2
+bool bLinkTpaReceive(void *_pvDestination, unsigned int _uiSize);
+void vLinkFromCaller(const void *_pvSource, unsigned int _uiSize);      // TPA (page 2) -> bounce buffer of the stub
+void vLinkToCaller(void *_pvDestination, unsigned int _uiSize);         // bounce buffer of the stub -> TPA (page 2)
+
+static void vLinkTable(void) __naked
+{
+__asm
+_vLinkTransmit::
+    jp      0
+_bLinkReceive::
+    jp      0
+_vLinkTpaTransmit::
+    jp      0
+_bLinkTpaReceive::
+    jp      0
+_vLinkFromCaller::
+    jp      0
+_vLinkToCaller::
+    jp      0
+__endasm;
+}
+
+static void vSetLink(unsigned char _ucIndex, unsigned int _uiRoutine)
+{
+    *((unsigned int *) ((unsigned char *) vLinkTransmit + 3 * _ucIndex + 1)) = _uiRoutine;
+}
+
+/*
+ =======================================================================================================================
+    Serial link (STUB_PORT not STUB_PORT_UNAPI): the stub has no transfer routine. The serial
+    routines are here, run in page 2 with the driver, for the data of the other pages. For the data of the TPA in page
+    2, the copy of the routines in the segment of the driver (serialseg.asm, SERIAL_SEG_OFFSET) is run in page 0
+    (SERIAL_CODE): segment of the driver mapped in page 0, in the RAM slot of page 0 (RAMAD0: the caller can have a
+    ROM there, as Disk BASIC), then the slot, secondary slot register and segment of page 0 restored. These data
+    must not be in page 0 (vCallerTransmit splits a transfer, the reads are split by uiReceiveLimit).
+    Interrupts are disabled while the driver runs: the slot registers are changed without SLTTBL.
+ =======================================================================================================================
+ */
+bool                   g_bSerial = false;       // serial link: transfers done here (set by bDoCommand)
+unsigned char          JioPort = 0xFF;          // serial line (STUB_PORT): transmit.asm, receive.asm
+unsigned char          g_ucSerialP0 = 0;        // segment of page 0 of the caller (bDoCommand)
+unsigned char          g_ucSerialSlot = 0;      // RAM slot of page 0 (RAMAD0), the caller's slots during the call
+unsigned char          g_ucSerialA8 = 0;
+unsigned char          g_ucSerialSec = 0;
+unsigned char * const  g_pucSerialSeg = (unsigned char *) (DRIVER_BASE + SERIAL_SEG_OFFSET);
+
+// HL = data, DE = size; A = 1 received, 0 time-out. IX and IY kept (changed by receive.asm)
+static void vSerialTransmit(void *_pvSource, unsigned int _uiSize) __naked
 {
     _pvSource;
     _uiSize;
 __asm
-    push    hl
-    ld      hl,(_g_pucStub)
-    ld      bc,STUB_TRANSMIT
-    add     hl,bc
-    ex      (sp),hl
-    ret
+#include "transmit.asm"
 __endasm;
 }
 
-static bool bStubReceive(void *_pvDestination, unsigned int _uiSize) __naked
+static bool bSerialReceive(void *_pvDestination, unsigned int _uiSize) __naked
 {
     _pvDestination;
     _uiSize;
 __asm
-    push    ix              ; IX (frame pointer of the C code) and IY changed by receive.asm
+    push    ix
     push    iy
-    push    hl
-    ld      hl,bStubReceive_ret
-    ex      (sp),hl
-    push    hl
-    ld      hl,(_g_pucStub)
-    ld      bc,STUB_RECEIVE
-    add     hl,bc
-    ex      (sp),hl
-    ret
-bStubReceive_ret:
+    call    bJIOReceive
     pop     iy
     pop     ix
     ret
+#include "receive.asm"
 __endasm;
 }
 
-static void vStubXferTransmit(void *_pvSource, unsigned int _uiSize) __naked
+// SERIAL_CODE in page 0: A = operation (serialseg.asm), HL = TPA address, DE = size. IX and IY kept.
+void vSerialTpaTransmit(const void *_pvSource, unsigned int _uiSize);
+bool bSerialTpaReceive(void *_pvDestination, unsigned int _uiSize);
+void vSerialFromCaller(const void *_pvSource, unsigned int _uiSize);
+void vSerialToCaller(void *_pvDestination, unsigned int _uiSize);
+
+static void vSerialTpa(void) __naked
 {
-    _pvSource;
-    _uiSize;
 __asm
+_vSerialTpaTransmit::
     xor     a
-    push    hl
-    ld      hl,(_g_pucStub)
-    ld      bc,STUB_XFER
-    add     hl,bc
-    ex      (sp),hl
-    ret
-__endasm;
-}
-
-static bool bStubXferReceive(void *_pvDestination, unsigned int _uiSize) __naked
-{
-    _pvDestination;
-    _uiSize;
-__asm
+    jr      serial_tpa
+_bSerialTpaReceive::
     ld      a,1
-    push    ix              ; IX (frame pointer of the C code) and IY changed by receive.asm
+    jr      serial_tpa
+_vSerialFromCaller::
+    ld      a,2
+    jr      serial_tpa
+_vSerialToCaller::
+    ld      a,3
+serial_tpa:
+    push    ix
     push    iy
-    push    hl
-    ld      hl,bStubXferReceive_ret
-    ex      (sp),hl
-    push    hl
-    ld      hl,(_g_pucStub)
-    ld      bc,STUB_XFER
-    add     hl,bc
-    ex      (sp),hl
-    ret
-bStubXferReceive_ret:
+    ld      b,a
+    ld      a,(0xF341)              ; RAMAD0: RAM slot of page 0
+    ld      (_g_ucSerialSlot),a
+    and     3
+    ld      c,a
+    in      a,(0xA8)
+    ld      (_g_ucSerialA8),a
+    and     0xFC
+    or      c
+    out     (0xA8),a
+    ld      a,(_g_ucSerialSlot)
+    or      a
+    jp      p,serial_tpa_seg        ; not expanded
+    rrca
+    rrca
+    and     3
+    ld      c,a
+    ld      a,(0xFFFF)
+    cpl
+    ld      (_g_ucSerialSec),a
+    and     0xFC
+    or      c
+    ld      (0xFFFF),a
+serial_tpa_seg:
+    ld      a,(DRIVER_BASE + SERIAL_SEG_OFFSET + SERIAL_DRIVER)
+    out     (0xFC),a                ; segment of the driver in page 0
+    ld      a,b
+    call    SERIAL_CODE
+    ld      b,a
+    ld      a,(_g_ucSerialP0)
+    out     (0xFC),a
+    ld      a,(_g_ucSerialSlot)
+    or      a
+    jp      p,serial_tpa_prim
+    ld      a,(_g_ucSerialSec)
+    ld      (0xFFFF),a
+serial_tpa_prim:
+    ld      a,(_g_ucSerialA8)
+    out     (0xA8),a
+    ld      a,b
     pop     iy
     pop     ix
     ret
 __endasm;
 }
 
-static void vStubFromCaller(const void *_pvSource, unsigned int _uiSize) __naked
+// GET_P2 of the stub (STUB_GET_P2: mapper support routines, MSX-DOS 1: segment 1); GET_P0 is 12 bytes before it
+static unsigned char ucCallMapper(unsigned int _uiRoutine) __naked
 {
-    _pvSource;
-    _uiSize;
+    _uiRoutine;
 __asm
-    push    hl
-    ld      hl,(_g_pucStub)
-    ld      bc,STUB_FROM_CALLER
-    add     hl,bc
-    ex      (sp),hl
-    ret
+    jp      (hl)
 __endasm;
 }
 
-static void vStubToCaller(void *_pvDestination, unsigned int _uiSize) __naked
+// Routines of the link for the function being handled. Serial link: variables of serialseg.asm and segment of
+// page 0.
+static void vLinkPrepare()
 {
-    _pvDestination;
-    _uiSize;
-__asm
-    push    hl
-    ld      hl,(_g_pucStub)
-    ld      bc,STUB_TO_CALLER
-    add     hl,bc
-    ex      (sp),hl
-    ret
-__endasm;
+    unsigned int  uiGetP2 = *((unsigned int *) (g_pucStub + STUB_GET_P2 + 1));
+    unsigned char ucIndex;
+
+    JioPort = g_pucStub[STUB_PORT];
+    g_bSerial = JioPort != STUB_PORT_UNAPI;
+    if (!g_bSerial)
+    {
+        for (ucIndex = 0; ucIndex < LINK_ROUTINES; ucIndex++)
+            vSetLink(ucIndex, (unsigned int) g_pucStub + STUB_TRANSMIT + 3 * ucIndex);
+        return;
+    }
+    vSetLink(0, (unsigned int) vSerialTransmit);
+    vSetLink(1, (unsigned int) bSerialReceive);
+    vSetLink(2, (unsigned int) vSerialTpaTransmit);
+    vSetLink(3, (unsigned int) bSerialTpaReceive);
+    vSetLink(4, (unsigned int) vSerialFromCaller);
+    vSetLink(5, (unsigned int) vSerialToCaller);
+    g_pucSerialSeg[SERIAL_TPA] = ucCallMapper(uiGetP2);
+    g_pucSerialSeg[SERIAL_DRIVER] = g_pucStub[STUB_SEGMENT];
+    *((unsigned char **) (g_pucSerialSeg + SERIAL_BOUNCE)) = g_pucStub + STUB_BOUNCE;
+    g_pucSerialSeg[SERIAL_PORT] = JioPort;
+    g_ucSerialP0 = g_pucStub[STUB_DOS1] ? 3 : ucCallMapper(uiGetP2 - 12);
 }
 
 // IX (frame pointer of the C code) and IY kept: TpaOriginal loads the IX of the program for the original function,
@@ -364,7 +444,7 @@ static void vFromCaller(void *_pvDestination, const void *_pvSource, unsigned in
         uiSize = (_uiSize > STUB_BOUNCE_SIZE) ? STUB_BOUNCE_SIZE : _uiSize;
         if (bInPage2(pucSource, uiSize))
         {
-            vStubFromCaller(pucSource, uiSize);
+            vLinkFromCaller(pucSource, uiSize);
             vCopy(pucDestination, g_pucStub + STUB_BOUNCE, uiSize);
         }
         else
@@ -388,7 +468,7 @@ static void vToCaller(void *_pvDestination, const void *_pvSource, unsigned int 
         if (bInPage2(pucDestination, uiSize))
         {
             vCopy(g_pucStub + STUB_BOUNCE, pucSource, uiSize);
-            vStubToCaller(pucDestination, uiSize);
+            vLinkToCaller(pucDestination, uiSize);
         }
         else
             vCopy(pucDestination, pucSource, uiSize);
@@ -463,22 +543,45 @@ static void vNoAnswer()
     vAbortCommand();
 }
 
-// Transfer data of the program
-static void vCallerTransmit(void *_pvSource, unsigned int _uiSize)
+// Serial link: data in page 0 and in page 2, not transferred at once (vSerialTpa runs in page 0)
+static bool bSerialSplit(const void *_pvAddress, unsigned int _uiSize)
 {
-    if (bInPage2(_pvSource, _uiSize))
-        vStubXferTransmit(_pvSource, _uiSize);
-    else
-        vStubTransmit(_pvSource, _uiSize);
+    return g_bSerial && ((unsigned int) _pvAddress < 0x4000) && bInPage2(_pvAddress, _uiSize);
+}
+
+// Largest part of a read of _uiSize bytes to _pvDestination received at once (bSerialSplit: up to page 1): the reads
+// of the program are split in requests of this size
+static unsigned int uiReceiveLimit(const void *_pvDestination, unsigned int _uiSize)
+{
+    return bSerialSplit(_pvDestination, _uiSize) ? 0x4000 - (unsigned int) _pvDestination : _uiSize;
+}
+
+// Transfer data of the program (serial link: data in page 0 and in page 2 sent in two parts)
+static void vCallerTransmit(const void *_pvSource, unsigned int _uiSize)
+{
+    unsigned int uiSize;
+
+    while (_uiSize)
+    {
+        uiSize = uiReceiveLimit(_pvSource, _uiSize);
+        if (bInPage2(_pvSource, uiSize))
+            vLinkTpaTransmit(_pvSource, uiSize);
+        else
+            vLinkTransmit(_pvSource, uiSize);
+        _pvSource = (const unsigned char *) _pvSource + uiSize;
+        _uiSize -= uiSize;
+    }
 }
 
 // Answer of the server: waited for (time-out of the receive routine: the server is not ready yet), up to
 // NO_ANSWER_TRIES time-outs
+// (serial link: never data in page 0 and in page 2, see uiReceiveLimit)
 static void vCallerReceive(void *_pvDestination, unsigned int _uiSize)
 {
     unsigned char ucTries = NO_ANSWER_TRIES;
 
-    while (!(bInPage2(_pvDestination, _uiSize) ? bStubXferReceive(_pvDestination, _uiSize) : bStubReceive(_pvDestination, _uiSize)))
+    while (!(bInPage2(_pvDestination, _uiSize) ? bLinkTpaReceive(_pvDestination, _uiSize) :
+                                                 bLinkReceive(_pvDestination, _uiSize)))
     {
         if (!--ucTries)
             vNoAnswer();
@@ -490,21 +593,16 @@ static void vCallerReceive(void *_pvDestination, unsigned int _uiSize)
     Data of the driver
  =======================================================================================================================
  */
-static void vJIOTransmit(void *_pvSource, unsigned int _uiSize)
-{
-    vStubTransmit(_pvSource, _uiSize);
-}
-
 static void vTransmitString(char *_pcString)
 {
-    vJIOTransmit(_pcString, strlen(_pcString) + 1);
+    vLinkTransmit(_pcString, strlen(_pcString) + 1);
 }
 
 static void vReceive(void *_pvAddress, unsigned int _uiLength)
 {
     unsigned char ucTries = NO_ANSWER_TRIES;
 
-    while (!bStubReceive(_pvAddress, _uiLength))
+    while (!bLinkReceive(_pvAddress, _uiLength))
     {
         if (!--ucTries)
             vNoAnswer();
@@ -573,7 +671,7 @@ static void vSendCommonHeader()
     if (!++g_ucSequence)
         g_ucSequence = 1;
     g_oCommonHeader.m_ucFlags = g_ucSequence;
-    vJIOTransmit((void*)&g_oCommonHeader, sizeof(g_oCommonHeader));
+    vLinkTransmit((void*)&g_oCommonHeader, sizeof(g_oCommonHeader));
     g_bResult = true;
 }
 
@@ -588,7 +686,7 @@ static void vTransmitPathOrFIB(bool _bAlsoSendHL)
 
     if (g_aucPath[0] == 0xFF)
     {
-        vJIOTransmit(g_aucPath, sizeof(tdFileInfoBlock));
+        vLinkTransmit(g_aucPath, sizeof(tdFileInfoBlock));
         if (_bAlsoSendHL)
         {
             vStringFromCaller(g_aucString, HL);
@@ -661,7 +759,7 @@ static void vDOS_FIND_FIRST_ENTRY()
     if (g_bLastFindHandled)
     {
         vTransmitPathOrFIB(true);
-        vJIOTransmit(&B, sizeof(B));
+        vLinkTransmit(&B, sizeof(B));
         vReceiveFIB();
     }
 }
@@ -677,9 +775,9 @@ static void vDOS_FIND_NEW_ENTRY()
     if (g_bLastFindHandled)
     {
         vTransmitPathOrFIB(true);
-        vJIOTransmit(&B, sizeof(B));
+        vLinkTransmit(&B, sizeof(B));
         vFromCaller(g_aucString, IX+1, 13);     // template file name
-        vJIOTransmit(g_aucString, 13);
+        vLinkTransmit(g_aucString, 13);
         vReceiveFIB();
     }
 }
@@ -695,7 +793,7 @@ static void vDOS_FIND_NEXT_ENTRY()
     if (g_bLastFindHandled)
     {
         vSendCommonHeader();
-        vJIOTransmit(g_aucPath, sizeof(tdFileInfoBlock));
+        vLinkTransmit(g_aucPath, sizeof(tdFileInfoBlock));
         vReceiveFIB();
     }
 }
@@ -710,7 +808,7 @@ static void vDOS_GET_ALLOCATION_INFORMATION()
     if (bIsLogicalDriveHandled(E))
     {
         vSendCommonHeader();
-        vJIOTransmit(&E, sizeof(E));
+        vLinkTransmit(&E, sizeof(E));
         vReceive(g_aucAnswer, 5);           // sectors per cluster (0 = invalid drive), total clusters, free clusters
         // registers of the GO_BDOS hook (as the JIO ROM): the kernel returns A = C to the program, and BC = sector
         // size taken from the DPB pointed to by IX. MSX-DOS 1 (called from 0005H): A = sectors per cluster,
@@ -755,7 +853,7 @@ static void vDOS_OPEN_FILE_HANDLE()
     if (bIsPathOrFIBHandled_DE())
     {
         vTransmitPathOrFIB(false);
-        vJIOTransmit(&A, sizeof(A));
+        vLinkTransmit(&A, sizeof(A));
 
         vReceive(&BC, sizeof(BC));
         A = C;
@@ -771,7 +869,7 @@ static void vDOS_CLOSE_FILE_HANDLE()
     if (B >= START_HANDLE)
     {
         vSendCommonHeader();
-        vJIOTransmit(&B, sizeof(B));
+        vLinkTransmit(&B, sizeof(B));
 
         vReceive(&A, sizeof(A));
     }
@@ -781,17 +879,35 @@ static void vDOS_CLOSE_FILE_HANDLE()
  =======================================================================================================================
  =======================================================================================================================
  */
+// Serial link: read in several requests (uiReceiveLimit), an error after a part read is not returned (as an end of
+// file after some bytes)
 static void vDOS_READ_FROM_FILE_HANDLE()
 {
     if (B >= START_HANDLE)
     {
-        vSendCommonHeader();
-        vJIOTransmit(&B, sizeof(B));
-        vJIOTransmit(&HL, sizeof(HL));
+        unsigned char   *pucDestination = DE;
+        unsigned int    uiLeft = HLi;
+        unsigned int    uiRead = 0;
+        unsigned int    uiSize;
 
-        vReceive(&A, sizeof(A) + sizeof(HL));
-        if (HL)
-            vCallerReceive(DE, (unsigned int)HL);
+        do
+        {
+            uiSize = uiReceiveLimit(pucDestination, uiLeft);
+            vSendCommonHeader();
+            vLinkTransmit(&B, sizeof(B));
+            vLinkTransmit(&uiSize, sizeof(uiSize));
+
+            vReceive(&A, sizeof(A) + sizeof(HL));
+            if (HL)
+                vCallerReceive(pucDestination, HLi);
+            uiRead += HLi;
+            pucDestination += HLi;
+            uiLeft -= HLi;
+        } while (!A && uiLeft && (HLi == uiSize));
+
+        if (uiRead)
+            A = 0;
+        HLi = uiRead;
     }
 }
 
@@ -819,8 +935,8 @@ static void vDOS_WRITE_TO_FILE_HANDLE()
         {
             uiSize = (uiLeft > uiBlock) ? uiBlock : uiLeft;
             vSendCommonHeader();
-            vJIOTransmit(&B, sizeof(B));
-            vJIOTransmit(&uiSize, sizeof(uiSize));
+            vLinkTransmit(&B, sizeof(B));
+            vLinkTransmit(&uiSize, sizeof(uiSize));
             if (uiSize)
                 vCallerTransmit(pucSource, uiSize);
 
@@ -843,9 +959,9 @@ static void vDOS_MOVE_FILE_HANDLE_POINTER()
     if (B >= START_HANDLE)
     {
         vSendCommonHeader();
-        vJIOTransmit(&B, sizeof(B));
-        vJIOTransmit(&A, sizeof(A));
-        vJIOTransmit(&HL, sizeof(HL) + sizeof(DE));
+        vLinkTransmit(&B, sizeof(B));
+        vLinkTransmit(&A, sizeof(A));
+        vLinkTransmit(&HL, sizeof(HL) + sizeof(DE));
 
         vReceive(&A, sizeof(A) + sizeof(HL) + sizeof(DE));
     }
@@ -860,7 +976,7 @@ static void vDOS_GET_CURRENT_DIRECTORY()
     if (bIsLogicalDriveHandled(B))
     {
         vSendCommonHeader();
-        vJIOTransmit(&B, sizeof(B));
+        vLinkTransmit(&B, sizeof(B));
 
         vReceive(&L, sizeof(L));
         vCallerReceive(DE, L);
@@ -878,8 +994,8 @@ static void vDOS_CREATE_FILE_HANDLE()
     {
         vSendCommonHeader();
         vTransmitString(g_aucPath);
-        vJIOTransmit(&A, sizeof(A));
-        vJIOTransmit(&B, sizeof(B));
+        vLinkTransmit(&A, sizeof(A));
+        vLinkTransmit(&B, sizeof(B));
 
         vReceive(&BC, sizeof(BC));
         A = C;
@@ -926,8 +1042,8 @@ static void vJIO_GET_LONG_NAME()
         unsigned int  uiSize = 256;
 
         vSendCommonHeader();
-        vJIOTransmit(&ucOffset, sizeof(ucOffset));
-        vJIOTransmit(&uiSize, sizeof(uiSize));
+        vLinkTransmit(&ucOffset, sizeof(ucOffset));
+        vLinkTransmit(&uiSize, sizeof(uiSize));
 
         vReceive(&A, sizeof(A) + sizeof(HL));
         if (HL)
@@ -957,7 +1073,7 @@ static void vDOS_GET_SET_FILE_ATTRIBUTES()
     if (bIsPathOrFIBHandled_DE())
     {
         vTransmitPathOrFIB(false);
-        vJIOTransmit(&A, sizeof(A) + sizeof(L));
+        vLinkTransmit(&A, sizeof(A) + sizeof(L));
 
         vReceive(&A, sizeof(A) + sizeof(L));
     }
@@ -981,10 +1097,10 @@ static void vDOS_GET_SET_FILE_HANDLE_DATE_AND_TIME()
     if (B >= START_HANDLE)
     {
         vSendCommonHeader();
-        vJIOTransmit(&B, sizeof(B));
-        vJIOTransmit(&A, sizeof(A));
-        vJIOTransmit(&IXi, sizeof(IXi));    // new time
-        vJIOTransmit(&HLi, sizeof(HLi));    // new date
+        vLinkTransmit(&B, sizeof(B));
+        vLinkTransmit(&A, sizeof(A));
+        vLinkTransmit(&IXi, sizeof(IXi));    // new time
+        vLinkTransmit(&HLi, sizeof(HLi));    // new date
         vDateTimeAnswer();
     }
 }
@@ -999,9 +1115,9 @@ static void vDOS_GET_SET_FILE_DATE_AND_TIME()
     if (bIsPathOrFIBHandled_DE())
     {
         vTransmitPathOrFIB(false);
-        vJIOTransmit(&A, sizeof(A));
-        vJIOTransmit(&IXi, sizeof(IXi));    // new time
-        vJIOTransmit(&HLi, sizeof(HLi));    // new date
+        vLinkTransmit(&A, sizeof(A));
+        vLinkTransmit(&IXi, sizeof(IXi));    // new time
+        vLinkTransmit(&HLi, sizeof(HLi));    // new date
         vDateTimeAnswer();
     }
 }
@@ -1032,7 +1148,7 @@ static void vDOS_DELETE_FILE_HANDLE()
     if (B >= START_HANDLE)
     {
         vSendCommonHeader();
-        vJIOTransmit(&B, sizeof(B));
+        vLinkTransmit(&B, sizeof(B));
         vReceive(&A, sizeof(A));
     }
 }
@@ -1047,7 +1163,7 @@ static void vDOS_RENAME_OR_MOVE_FILE_HANDLE()
     if (B >= START_HANDLE)
     {
         vSendCommonHeader();
-        vJIOTransmit(&B, sizeof(B));
+        vLinkTransmit(&B, sizeof(B));
         vStringFromCaller(g_aucString, HL);
         vTransmitString(g_aucString);
         vReceive(&A, sizeof(A));
@@ -1064,8 +1180,8 @@ static void vDOS_GET_SET_FILE_HANDLE_ATTRIBUTES()
     if (B >= START_HANDLE)
     {
         vSendCommonHeader();
-        vJIOTransmit(&B, sizeof(B));
-        vJIOTransmit(&A, sizeof(A) + sizeof(L));
+        vLinkTransmit(&B, sizeof(B));
+        vLinkTransmit(&A, sizeof(A) + sizeof(L));
         vReceive(&A, sizeof(A) + sizeof(L));
     }
 }
@@ -1119,9 +1235,9 @@ static unsigned long ulSeek(unsigned char _ucHandle, unsigned char _ucMethod, un
 {
 
     vSendFunction(0x4A);
-    vJIOTransmit(&_ucHandle, sizeof(_ucHandle));
-    vJIOTransmit(&_ucMethod, sizeof(_ucMethod));
-    vJIOTransmit(&_ulOffset, sizeof(_ulOffset));
+    vLinkTransmit(&_ucHandle, sizeof(_ucHandle));
+    vLinkTransmit(&_ucMethod, sizeof(_ucMethod));
+    vLinkTransmit(&_ulOffset, sizeof(_ulOffset));
     vReceive(g_aucAnswer, 5);               // error, new file pointer
 
     return *((unsigned long *) (g_aucAnswer + 1));
@@ -1178,7 +1294,7 @@ static void vDOS_OPEN_FILE_FCB()
 
     vSendFunction(0x43);                    // _OPEN
     vTransmitString(acPath);
-    vJIOTransmit(&ucMode, sizeof(ucMode));
+    vLinkTransmit(&ucMode, sizeof(ucMode));
     vReceive(g_aucAnswer, 2);               // error, file handle
 
     if (g_aucAnswer[0])
@@ -1208,7 +1324,7 @@ static void vDOS_CLOSE_FILE_FCB()
         return;
 
     vSendFunction(0x45);                    // _CLOSE
-    vJIOTransmit(&g_oFCB.ucNewFileHandle, sizeof(g_oFCB.ucNewFileHandle));
+    vLinkTransmit(&g_oFCB.ucNewFileHandle, sizeof(g_oFCB.ucNewFileHandle));
     vReceive(g_aucAnswer, 1);               // error
     A = L = g_aucAnswer[0] ? 0xFF : 0;
 }
@@ -1266,7 +1382,7 @@ static void vDOS_SEARCH_FIRST_FCB()
     vSendFunction(0x40);                    // _FFIRST
     vTransmitString((char *) g_aucPath);
     g_aucAnswer[0] = 0;                     // attributes: files only
-    vJIOTransmit(g_aucAnswer, 1);
+    vLinkTransmit(g_aucAnswer, 1);
     vReceive(&g_oFIB, sizeof(g_oFIB));
     vSearchResult(g_aucString);
 }
@@ -1277,7 +1393,7 @@ static void vDOS_SEARCH_NEXT_FCB()
         return;
 
     vSendFunction(0x41);                    // _FNEXT
-    vJIOTransmit(&g_oFIB, sizeof(g_oFIB));
+    vLinkTransmit(&g_oFIB, sizeof(g_oFIB));
     vReceive(&g_oFIB, sizeof(g_oFIB));
     vSearchResult(g_aucString);
 }
@@ -1369,13 +1485,25 @@ static unsigned int uiFCBRead(unsigned long _ulRecord, unsigned int _uiRecordSiz
     unsigned int    uiLeft;
 
     ulSeek(g_oFCB.ucNewFileHandle, 0, ulMultiply(_ulRecord, _uiRecordSize));
-    vSendFunction(0x48);                    // _READ
-    vJIOTransmit(&g_oFCB.ucNewFileHandle, sizeof(g_oFCB.ucNewFileHandle));
-    vJIOTransmit(&uiSize, sizeof(uiSize));
-    vReceive(g_aucAnswer, 3);               // error, size read
-    uiSize = *((unsigned int *) (g_aucAnswer + 1));
-    if (uiSize)
-        vCallerReceive(g_pcDiskTransferAddress, uiSize);
+    uiLeft = uiSize;
+    uiSize = 0;
+    for (;;)                                // serial link: several requests (uiReceiveLimit)
+    {
+        unsigned int uiPart = uiReceiveLimit(g_pcDiskTransferAddress + uiSize, uiLeft);
+        unsigned int uiPartRead;
+
+        vSendFunction(0x48);                // _READ
+        vLinkTransmit(&g_oFCB.ucNewFileHandle, sizeof(g_oFCB.ucNewFileHandle));
+        vLinkTransmit(&uiPart, sizeof(uiPart));
+        vReceive(g_aucAnswer, 3);           // error, size read
+        uiPartRead = *((unsigned int *) (g_aucAnswer + 1));
+        if (uiPartRead)
+            vCallerReceive(g_pcDiskTransferAddress + uiSize, uiPartRead);
+        uiSize += uiPartRead;
+        uiLeft -= uiPartRead;
+        if (g_aucAnswer[0] || !uiLeft || (uiPartRead != uiPart))
+            break;
+    }
 
     for (uiLeft = uiSize; uiLeft >= _uiRecordSize; uiLeft -= _uiRecordSize)
         uiRecords++;
@@ -1406,8 +1534,8 @@ static unsigned int uiFCBWrite(unsigned long _ulRecord, unsigned int _uiRecordSi
     {
         uiSize = (uiLeft > uiBlock) ? uiBlock : uiLeft;
         vSendFunction(0x49);                // _WRITE
-        vJIOTransmit(&g_oFCB.ucNewFileHandle, sizeof(g_oFCB.ucNewFileHandle));
-        vJIOTransmit(&uiSize, sizeof(uiSize));
+        vLinkTransmit(&g_oFCB.ucNewFileHandle, sizeof(g_oFCB.ucNewFileHandle));
+        vLinkTransmit(&uiSize, sizeof(uiSize));
         vCallerTransmit(pcSource, uiSize);
         vReceive(g_aucAnswer, 3);           // error, size written
         uiWritten += *((unsigned int *) (g_aucAnswer + 1));
@@ -1569,7 +1697,7 @@ static void vDOS_CREATE_FILE_FCB()
     vTransmitString(acPath);
     g_aucAnswer[0] = 0;                     // open mode
     g_aucAnswer[1] = 0;                     // attributes
-    vJIOTransmit(g_aucAnswer, 2);
+    vLinkTransmit(g_aucAnswer, 2);
     vReceive(g_aucAnswer, 2);               // error, file handle
 
     if (g_aucAnswer[0])
@@ -1602,12 +1730,12 @@ static bool bFCBFind(bool _bFirst)
         vSendFunction(0x40);                // _FFIRST
         vTransmitString((char *) g_aucPath);
         g_aucAnswer[0] = 0;                 // attributes: files only
-        vJIOTransmit(g_aucAnswer, 1);
+        vLinkTransmit(g_aucAnswer, 1);
     }
     else
     {
         vSendFunction(0x41);                // _FNEXT
-        vJIOTransmit(&g_oFIB, sizeof(g_oFIB));
+        vLinkTransmit(&g_oFIB, sizeof(g_oFIB));
     }
     vReceive(&g_oFIB, sizeof(g_oFIB));
     return !g_oFIB.m_ucResult;
@@ -1624,7 +1752,7 @@ static void vDOS_DELETE_FILE_FCB()
     for (bFound = bFCBFind(true); bFound; bFound = bFCBFind(false))
     {
         vSendFunction(0x4D);                // _DELETE (FIB)
-        vJIOTransmit(&g_oFIB, sizeof(g_oFIB));
+        vLinkTransmit(&g_oFIB, sizeof(g_oFIB));
         vReceive(g_aucAnswer, 1);
         if (!g_aucAnswer[0])
             A = L = 0;
@@ -1678,7 +1806,7 @@ static void vDOS_RENAME_FILE_FCB()
     {
         vRenamedName(((const char *) &g_oFCB) + 17, (char *) g_aucString);
         vSendFunction(0x4E);                // _RENAME (FIB, new name)
-        vJIOTransmit(&g_oFIB, sizeof(g_oFIB));
+        vLinkTransmit(&g_oFIB, sizeof(g_oFIB));
         vTransmitString((char *) g_aucString);
         vReceive(g_aucAnswer, 1);
         if (!g_aucAnswer[0])
@@ -1713,7 +1841,7 @@ static void vDOS_SELECT_DISK()
     if (bIsPhysicalDriveHandled(E))
     {
         vSendCommonHeader();
-        vJIOTransmit(&E, sizeof(E));
+        vLinkTransmit(&E, sizeof(E));
         vReceive(&A, sizeof(A));
         if (g_pucStub[STUB_DOS1])
         {
@@ -1924,6 +2052,7 @@ static bool bDoCommand()
 
     g_bResult = false;
     g_bHasTurbo = g_pucStub[STUB_HAS_TURBO];
+    vLinkPrepare();
 
     for (pEntry = g_aDosHandlers; pEntry->code && (pEntry->code != C); pEntry++);
 

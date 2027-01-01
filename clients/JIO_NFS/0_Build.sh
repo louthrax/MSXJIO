@@ -26,6 +26,38 @@ rm "$SRC/jumper.o"
 z88dk-z80asm -b -mz80 -m -reloc-info -o./stub "$SRC/stub.asm"
 rm "$SRC/stub.o"
 
+# Network link through TCP/IP UNAPI (U option): stub with unapi.asm
+z88dk-z80asm -b -mz80 -m -reloc-info -DUNAPI -o./stubunapi "$SRC/stub.asm"
+rm "$SRC/stub.o"
+# its network code, in the segment of the driver (UNAPI_SEG_OFFSET, stub.h): after the driver, below its stack
+z88dk-z80asm -b -mz80 -m -o./unapiseg "$SRC/unapiseg.asm"
+rm "$SRC/unapiseg.o"
+# Serial link: transfers with the TPA of page 2, in the segment of the driver (SERIAL_SEG_OFFSET), run in page 0
+z88dk-z80asm -b -mz80 -m -o./serialseg "$SRC/serialseg.asm"
+rm "$SRC/serialseg.o"
+if [ "$(stat -c %s driver)" -gt $((0x2800)) ] || [ "$(stat -c %s unapiseg)" -gt $((0x1000)) ] || [ "$(stat -c %s serialseg)" -gt $((0x1000)) ]; then
+    echo -e "\033[1;31mdriver ($(stat -c %s driver) bytes), unapiseg ($(stat -c %s unapiseg) bytes) or serialseg ($(stat -c %s serialseg) bytes) too large for UNAPI_SEG_OFFSET/SERIAL_SEG_OFFSET\033[0m"
+    exit 1
+fi
+# serialseg.asm variables at the offsets of stub.h
+for V in SerTpa:SERIAL_TPA SerDriver:SERIAL_DRIVER SerBounce:SERIAL_BOUNCE _JioPort:SERIAL_PORT; do
+    ADDR=$(grep "^${V%%:*} " serialseg.map | sed -E 's/.*= \$([0-9A-Fa-f]+).*/\1/')
+    WANT=$(grep "define ${V##*:} " "$SRC/stub.h" | awk '{print $3}')
+    if [ $((0x$ADDR)) -ne $((0x2800 + WANT)) ]; then
+        echo -e "\033[1;31mserialseg.asm: ${V%%:*} at $ADDR, ${V##*:} is $WANT in stub.h\033[0m"
+        exit 1
+    fi
+done
+
+# The stubs are copied just below HIMSAV before MSX-DOS is restarted: they must not reach the stack and the arguments of
+# JIO.COM, STACK_GAP (main.c) below the top of the TPA
+for STUB in stub stubunapi; do
+    if [ "$(stat -c %s "$STUB")" -gt 2048 ]; then
+        echo -e "\033[1;31m$STUB: $(stat -c %s "$STUB") bytes, over STACK_GAP of main.c (2048)\033[0m"
+        exit 1
+    fi
+done
+
 zcc --allseg CODE --no-crt -nostdlib +z80 --sdcccall1 -mz80 -Cl-r0x100 -m  -omain   "$SRC/main.c"   2>&1 | grep -v ": warning 283:" | \
 awk '
 /: error /  {print "\033[1;31m" $0 "\033[0m"; next}

@@ -89,11 +89,14 @@ prepare_files() {
     cp -r "$SRC/../JIO_NFS" "$OUT/nfs/clients/"
     rm -rf "$OUT/nfs/clients/JIO_NFS/0_Builds" "$OUT/nfs/clients/JIO_NFS/0_Temp"
     ( cd "$OUT/nfs/clients/JIO_NFS" && bash 0_Build.sh > build.log 2>&1 && cp 0_Builds/JIO.COM "$OUT/base/" ) || { echo "Build of JIO.COM failed"; exit 1; }
-    # serial routines: in the resident stub (driver in a mapper segment) or in the resident driver
+    # serial routines: in the resident stub (older builds) or in the resident driver
     NFS_MAP="$OUT/nfs/clients/JIO_NFS/0_Temp/stub.map"
     # serial routines of the installer (COMMAND_DRIVE_INFO at install), intercepted as the routines of JIOTIME.COM
     NFS_MAIN_MAP="$OUT/nfs/clients/JIO_NFS/0_Temp/main.map"
     [ -f "$NFS_MAP" ] || NFS_MAP="$OUT/nfs/clients/JIO_NFS/0_Temp/driver.sym"
+    # serial routines run from the mapper segment of the driver (serialseg.map: copy run in page 0)
+    NFS_DRV_SYM="$OUT/nfs/clients/JIO_NFS/0_Temp/driver.sym"
+    NFS_SEG_MAP="$OUT/nfs/clients/JIO_NFS/0_Temp/serialseg.map"
     # JIO-ROM.COM (clients/JIO_ROM) and JIO-ROM.CAS (clients/JIO_CAS), with the ROM run in RAM (target dos2ram of
     # JIO_MSX-DOS), built in a copy: ROM map file for the bridge
     rm -rf "$OUT/jiorom"
@@ -192,6 +195,13 @@ run_scenario() {
     if [ -n "${NFS:-}" ]; then
         tool_tx=$(grep -E "^vJIOTransmit " "$NFS_MAIN_MAP" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/')
         tool_rx=$(grep -E "^bJIOReceive " "$NFS_MAIN_MAP" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/')
+        # serial build: routines in the driver (page 2, DRIVER_BASE 8000H) and in its copy run in page 0 (serialseg)
+        if [ -f "$NFS_SEG_MAP" ]; then
+            tool_tx="$tool_tx $(printf '0x%04X' $((0x8000 + $(grep -E "^vJIOTransmit " "$NFS_DRV_SYM" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/'))))"
+            tool_rx="$tool_rx $(printf '0x%04X' $((0x8000 + $(grep -E "^bJIOReceive " "$NFS_DRV_SYM" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/'))))"
+            tool_tx="$tool_tx $(grep -E "^vJIOTransmit " "$NFS_SEG_MAP" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/')"
+            tool_rx="$tool_rx $(grep -E "^bJIOReceive " "$NFS_SEG_MAP" | sed -E 's/.*\$([0-9A-F]+).*/0x\1/')"
+        fi
     else
         tool_tx=$(tool_addr vJIOTransmit); tool_rx=$(tool_addr bJIOReceive)
     fi
@@ -608,12 +618,13 @@ test_nfs_dos1() { # name machine "slots" description
     cp -p "$DOS1_FILES/MSXDOS.SYS" "$DOS1_FILES/COMMAND.COM" "$OUT"/base/JIO.COM "$OUT/floppy_nfs/"
     printf 'JIO +D\r\n' > "$OUT/floppy_nfs/AUTOEXEC.BAT"
     printf 'JIO S\r\nD:\r\nDIR\r\nTYPE HELLO.TXT\r\nCOPY A:COMMAND.COM C.COM\r\nCOPY HELLO.TXT A:H2.TXT\r\nCOPY HELLO.TXT R1.TXT\r\nREN R1.TXT R2.TXT\r\nCOPY HELLO.TXT X.TXT\r\nDEL X.TXT\r\nRUNOK\r\nDIR\r\n' > "$OUT/floppy_nfs/NFSTEST.BAT"
+    # TYPE checked on the last screen showing it (an earlier one may show its text being written)
     TYPE_TIME=25 TYPE_TEXT=$'NFSTEST\r' NFS=1 JIO_DRIVE=D SETUP=setup_dos1 run_scenario "$1" "$R" "$RM" "$2" "$3" 'REM\r\n' "$TEST/tcl/typecmd.tcl" 360 "$OUT/floppy_nfs" 0 "$(seq -s " " 20 2 80)"
     local d="$OUT/$1"
     begin_checks "$1"
     check "JIO.COM installed (JIO S)" "$(has_text "$d/screens.txt" 'Disks handled: D:' && echo ok)"
     check "DIR of the JIO drive D:" "$(has_text "$d/screens.txt" 'COMMAND2 COM' && echo ok)"
-    check "TYPE on D: (whole text, nothing after)" "$(grep -m1 -A3 'TYPE HELLO.TXT' "$d/screens.txt" | tr -d ' \n' | grep -q '^D>TYPEHELLO.TXTHellofromtheJIOserver!Secondline.$' && echo ok)"
+    check "TYPE on D: (whole text, nothing after)" "$(tac "$d/screens.txt" | grep -m1 -B3 'TYPE HELLO.TXT' | tac | tr -d ' \n' | grep -q '^D>TYPEHELLO.TXTHellofromtheJIOserver!Secondline.$' && echo ok)"
     check "COPY A: -> D: (byte compare)" "$(cmp -s "$d/drive/C.COM" "$DOS1_FILES/COMMAND.COM" && echo ok)"
     check "COPY D: -> A: (byte compare)" "$(cmp -s "$d/floppy_out/$(ls "$d/floppy_out" | grep -ix 'h2.txt')" "$OUT/base/hello.txt" && echo ok)"
     check "REN on D:" "$([ ! -e "$d/drive/R1.TXT" ] && cmp -s "$d/drive/R2.TXT" "$OUT/base/hello.txt" && echo ok)"

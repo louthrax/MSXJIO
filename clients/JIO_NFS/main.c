@@ -13,6 +13,15 @@ extern char stub_end;
 extern char stub_reloc_start;
 extern char stub_reloc_end;
 
+extern char stubunapi_start;
+extern char stubunapi_end;
+extern char stubunapi_reloc_start;
+extern char stubunapi_reloc_end;
+extern char unapiseg_start;
+extern char unapiseg_end;
+extern char serialseg_start;
+extern char serialseg_end;
+
 extern char jumper_start;
 extern char jumper_end;
 extern char jumper_reloc_start;
@@ -32,9 +41,31 @@ __at (0xF349) char * HIMSAV;
  =======================================================================================================================
  =======================================================================================================================
  */
+// Stack and arguments of the command line below the top of the TPA minus STACK_GAP: the stub is put at the top of the
+// TPA (just below HIMSAV) before MSX-DOS is restarted, it must not overwrite them (0_Build.sh checks its size).
+// MSX-DOS 1: no gap (stub prepared in a buffer), COMMAND.COM keeps a copy of itself and of the batch file being run
+// below the top of the TPA (bPrepareStubDos1), a stack lower in it would overwrite them
+#define STACK_GAP 0x800
+unsigned int g_uiStackTop = 0;              // top of the stack: top of the TPA (0006H) - STACK_GAP
+
 void start() __naked
 {
 __asm
+        ld      b,0
+        ld      c,0x6F      ; _DOSVER
+        call    5
+        ld      hl,(6)
+        ld      a,b
+        cp      2
+        jr      c,start_dos1 ; MSX-DOS 1: no gap, the copy of COMMAND.COM (kept) is below the top of the TPA
+        ld      de,-STACK_GAP
+        add     hl,de
+start_dos1:
+        ld      (_g_uiStackTop),hl
+        pop     de          ; return address, popped again below
+        ld      sp,hl
+        push    de
+
         ld      hl,80h      ; Argument buffer
         ld      c,(hl)
         inc     hl
@@ -62,7 +93,7 @@ __asm
         add     hl,bc
         ld      b,c
         ex      de,hl
-        ld      hl,(6)
+        ld      hl,(_g_uiStackTop)
         ld      c,1
         dec     hl
         ld      (hl),0
@@ -274,18 +305,11 @@ void vRelocate(char * _pcCodeStart, unsigned int * _puiRelocationStart, unsigned
  */
 // HIMSAV lowered by the size of the stub. The stack is not moved: the memory below HIMSAV is still the resident part
 // of MSX-DOS until it is restarted (a stack there overwrites it), the stack of JIO.COM is in the TPA.
-void vReserveMemory() __naked
+unsigned int uiStubSize();
+
+void vReserveMemory()
 {
-__asm
-        ld      hl,(_HIMSAV)
-        ld      de,_stub_end
-        or      a
-        sbc     hl,de
-        ld      de,_stub_start
-        add     hl,de
-        ld      (_HIMSAV),hl
-        ret
-__endasm;
+    HIMSAV -= uiStubSize();
 }
 
 /*
@@ -334,6 +358,28 @@ allseg_ret:
         ld      e,a
         ret     nc
         ld      de,0xFFFF
+        ret
+__endasm;
+}
+
+// FRE_SEG: segment of the primary mapper freed (IX and IY kept)
+void vFreeSegment(unsigned char _ucSegment) __naked
+{
+    _ucSegment;
+__asm
+        push    ix
+        push    iy
+        ld      hl,(_g_pucMapper)
+        inc     hl
+        inc     hl
+        inc     hl
+        ld      de,freseg_ret
+        push    de
+        ld      b,0         ; primary mapper
+        jp      (hl)
+freseg_ret:
+        pop     iy
+        pop     ix
         ret
 __endasm;
 }
@@ -444,6 +490,15 @@ __endasm;
     resident at HIMSAV
  =======================================================================================================================
  */
+extern bool g_bNetwork;
+
+// Serial link: transfers with the TPA of page 2 (serialseg.asm) in the segment of the driver, mapped in page 2
+static void vCopySerialSeg()
+{
+    if (!g_bNetwork)
+        memcopy((char *) (DRIVER_BASE + SERIAL_SEG_OFFSET), &serialseg_start, &serialseg_end - &serialseg_start);
+}
+
 bool bInstallDriver()
 {
     unsigned int  uiSegment;
@@ -466,12 +521,14 @@ bool bInstallDriver()
         vOutP2(g_ucDriverSegment);
         memcopy((char *) DRIVER_BASE, &driver_start, &driver_end - &driver_start);
         vRelocate((char *) DRIVER_BASE, &driver_reloc_start, (&driver_reloc_end - &driver_reloc_start) >> 1);
+        vCopySerialSeg();
         vOutP2(1);
         vVerboseText("Driver copied\r\n");
         return true;
     }
 
-    uiSegment = uiAllocateSegment();
+    // UNAPI link: segment allocated by bNetPrepare (network code)
+    uiSegment = g_ucDriverSegment ? g_ucDriverSegment : uiAllocateSegment();
     if (uiSegment == 0xFFFF)
     {
         vError("No free memory mapper segment.\r\n", 1);
@@ -486,6 +543,7 @@ bool bInstallDriver()
     vPutP2(g_ucDriverSegment);
     memcopy((char *) DRIVER_BASE, &driver_start, &driver_end - &driver_start);
     vRelocate((char *) DRIVER_BASE, &driver_reloc_start, (&driver_reloc_end - &driver_reloc_start) >> 1);
+    vCopySerialSeg();
     vPutP2(ucTpaSegment);
     vVerboseText("Driver copied\r\n");
 
@@ -667,6 +725,282 @@ static bool bInfoCRCOK()
 
 // Request to the server and its answer (and the CRC of the answer if _pvCRC), Z80 mode (turbo R), interrupts
 // disabled. false: time-out.
+/*
+ =======================================================================================================================
+    Network link (U option): TCP connection to the server through a TCP/IP UNAPI implementation (unapi.asm in the
+    network stub, unapiseg.asm in the segment of the driver). Before the install, the routines of a copy of the network
+    stub below the top of the TPA (page 3) connect and exchange; the installed stub keeps the connection (its fields
+    are copied).
+    Installed: the routines of the installed stub. MSX-DOS 2 only.
+ =======================================================================================================================
+ */
+#define JIO_TCP_PORT    1985
+unsigned char *g_pucNet = 0;                // network stub used for the exchanges, 0: serial line
+unsigned int   g_uiNetRoutine = 0;          // routine called by ucNetCall
+unsigned char  g_aucNetIP[4] = { 0 };       // server
+unsigned int   g_uiNetPort = JIO_TCP_PORT;
+bool           g_bNetwork = false;          // U option (or installed on the network link)
+unsigned int   g_uiUnapiEntry = 0;          // entry of the TCP/IP UNAPI implementation (ucFindUnapi)
+
+// Network stub of the link: size, copy relocated for _uiBase
+static unsigned int uiNetStubSize()
+{
+    return &stubunapi_end - &stubunapi_start;
+}
+
+static void vCopyNetStub(unsigned char *_pucCopy, unsigned int _uiBase)
+{
+    memcopy(_pucCopy, &stubunapi_start, &stubunapi_end - &stubunapi_start);
+    vRelocateFor(_pucCopy, _uiBase, (unsigned int *) &stubunapi_reloc_start, (&stubunapi_reloc_end - &stubunapi_reloc_start) >> 1);
+}
+
+// First TCP/IP UNAPI implementation (EXTBIO, DE = 2222H, name in ARG): its slot, entry in g_uiUnapiEntry. 0xFF if there
+// is none, or if it is in a mapper segment (not supported, unless its entry is in page 3)
+static const char g_acTcpIp[] = "TCP/IP";
+
+static unsigned char ucFindUnapi() __naked
+{
+__asm
+        push    ix
+        push    iy
+        ld      hl,_g_acTcpIp
+        ld      de,0xF847
+        ld      bc,7
+        ldir
+        xor     a
+        ld      b,a
+        ld      de,0x2222
+        call    0xFFCA
+        ld      a,b
+        or      a
+        jr      z,unapi_none
+        ld      a,1
+        ld      de,0x2222
+        call    0xFFCA
+        ld      (_g_uiUnapiEntry),hl
+        ld      c,a
+        ld      a,h
+        cp      0xC0
+        ld      a,c
+        jr      nc,unapi_found      ; entry in page 3
+        inc     b
+        jr      z,unapi_found       ; segment FFH: ROM
+unapi_none:
+        ld      a,0xFF
+unapi_found:
+        pop     iy
+        pop     ix
+        ret
+__endasm;
+}
+
+// Routine g_uiNetRoutine of the network stub: HL = data, DE = size, returns A
+static unsigned char ucNetCall(const void *_pvData, unsigned int _uiSize) __naked
+{
+    _pvData;
+    _uiSize;
+__asm
+        ld      bc,(_g_uiNetRoutine)
+        push    bc
+        ret
+__endasm;
+}
+
+static unsigned char ucNetRoutine(unsigned char _ucEntry, const void *_pvData, unsigned int _uiSize)
+{
+    g_uiNetRoutine = (unsigned int) g_pucNet + _ucEntry;
+    return ucNetCall(_pvData, _uiSize);
+}
+
+// (no division: the division routines of the z88dk library do not use the sdcccall(1) convention of JIO.COM)
+static const unsigned int g_auiPowers[] = { 10000, 1000, 100, 10, 1 };
+
+static void vPrintDecimal(unsigned int _uiValue)
+{
+    bool    bShown = false;
+    char    cDigit;
+
+    for (unsigned char ucIndex = 0; ucIndex < 5; ucIndex++)
+    {
+        cDigit = '0';
+        while (_uiValue >= g_auiPowers[ucIndex])
+        {
+            _uiValue -= g_auiPowers[ucIndex];
+            cDigit++;
+        }
+        if ((cDigit != '0') || bShown || (ucIndex == 4))
+        {
+            vPutChar(cDigit);
+            bShown = true;
+        }
+    }
+}
+
+static void vPrintServerAddress()
+{
+    for (unsigned char ucIndex = 0; ucIndex < 4; ucIndex++)
+    {
+        if (ucIndex)
+            vPutChar('.');
+        vPrintDecimal(g_aucNetIP[ucIndex]);
+    }
+    vPutChar(':');
+    vPrintDecimal(g_uiNetPort);
+}
+
+// U<a.b.c.d>[:<port>] (szArg after U, ':' or '=' allowed before the address)
+static bool bParseNetwork(const char *_szArg)
+{
+    unsigned char   ucIndex = 0;
+    unsigned int    uiValue;
+    unsigned char   ucDigits;
+
+    if ((*_szArg == ':') || (*_szArg == '='))
+        _szArg++;
+    for (;;)
+    {
+        uiValue = 0;
+        ucDigits = 0;
+        while ((*_szArg >= '0') && (*_szArg <= '9'))
+        {
+            if ((uiValue > 6553) || ((uiValue == 6553) && (*_szArg > '5')))
+                return false;               // over 65535
+            uiValue = uiValue * 10 + (*_szArg++ - '0');
+            ucDigits++;
+        }
+        if (!ucDigits)
+            return false;
+        if (ucIndex < 4)
+        {
+            if (uiValue > 255)
+                return false;
+            g_aucNetIP[ucIndex++] = uiValue;
+            if (ucIndex < 4)
+            {
+                if (*_szArg++ != '.')
+                    return false;
+                continue;
+            }
+            if (!*_szArg)
+                return true;
+            if (*_szArg++ != ':')
+                return false;
+            ucIndex++;
+            continue;
+        }
+        if (*_szArg || !uiValue)
+            return false;
+        g_uiNetPort = uiValue;
+        return true;
+    }
+}
+
+// Server address and port in the network fields of the stub
+static void vSetNetFields(unsigned char *_pucStub)
+{
+    for (unsigned char ucIndex = 0; ucIndex < 4; ucIndex++)
+        _pucStub[STUB_NET_IP + ucIndex] = g_aucNetIP[ucIndex];
+    _pucStub[STUB_NET_PORT] = g_uiNetPort >> 8;
+    _pucStub[STUB_NET_PORT + 1] = g_uiNetPort & 0xFF;
+    // (local port: chosen by the implementation)
+}
+
+// TCP connection to the server with the stub _pucStub (g_pucNet)
+static bool bNetConnect()
+{
+    bool    bConnected;
+
+    vPrint("Connecting to ");
+    vPrintServerAddress();
+    vPrint("...\r\n");
+    vSetNetFields(g_pucNet);
+    bConnected = ucNetRoutine(STUB_NET_CONNECT, 0, 0);
+    vEI();
+    if (!bConnected)
+        vError("Connection to the server failed.\r\n", 1);
+    return bConnected;
+}
+
+// Before the install: copy of the network stub below the stack of JIO.COM (1 KB for the stack and the arguments),
+// TCP/IP UNAPI implementation found, connected
+static bool bNetPrepare()
+{
+    unsigned int    uiStub = ((g_uiStackTop - 0x400 - uiNetStubSize()) & 0xFF00);
+    unsigned char   ucSlot;
+    unsigned char   ucRamSlot;
+    unsigned int    uiSegment;
+    unsigned char   ucTpaSegment;
+
+    if (ucDosVersion() < 2)
+    {
+        vError("Network link: MSX-DOS 2 required.\r\n", 1);
+        return false;
+    }
+    ucSlot = ucFindUnapi();
+    if (ucSlot == 0xFF)
+    {
+        vError("No TCP/IP UNAPI implementation found\r\n(in a mapper segment: not supported).\r\n", 1);
+        return false;
+    }
+    if (uiStub < 0xC000)
+    {
+        vError("Not enough memory in page 3.\r\n", 1);
+        return false;
+    }
+    // network code (unapiseg.asm) in the segment of the driver, allocated now (bInstallDriver keeps it)
+    g_pucMapper = pucMapperTable();
+    if (!g_pucMapper)
+    {
+        vError("No memory mapper support routines.\r\n", 1);
+        return false;
+    }
+    uiSegment = uiAllocateSegment();
+    if (uiSegment == 0xFFFF)
+    {
+        vError("No free memory mapper segment.\r\n", 1);
+        return false;
+    }
+    g_ucDriverSegment = uiSegment;
+    ucTpaSegment = ucGetP2();
+    vPutP2(g_ucDriverSegment);
+    memcopy((char *) (DRIVER_BASE + UNAPI_SEG_OFFSET), &unapiseg_start, &unapiseg_end - &unapiseg_start);
+    vPutP2(ucTpaSegment);
+
+    g_pucNet = (unsigned char *) uiStub;
+    vCopyNetStub(g_pucNet, uiStub);
+    g_pucNet[STUB_UNAPI_SLOT] = ucSlot;
+    g_pucNet[STUB_UNAPI_CONN] = 0;          // no connection
+    g_pucNet[STUB_SEGMENT] = g_ucDriverSegment;
+    // mapper support routines: segments of pages 1 and 2 (unapi.asm, unapiseg.asm)
+    *((unsigned int *) (g_pucNet + STUB_GET_P2 + 1)) = (unsigned int) g_pucMapper + 0x27;
+    *((unsigned int *) (g_pucNet + STUB_UNAPI_ENTRY)) = g_uiUnapiEntry;
+    // RAM slot of page 1 (RAMAD1: E000SSPP), selected by the stub during the calls (unapi.asm)
+    ucRamSlot = *((unsigned char *) 0xF342);
+    g_pucNet[STUB_UNAPI_RAM_P] = (ucRamSlot & 3) << 2;
+    g_pucNet[STUB_UNAPI_RAM_S] = ucRamSlot & 0x0C;
+    *((unsigned int *) (g_pucNet + STUB_UNAPI_SLTTBL)) = (ucRamSlot & 0x80) ? 0xFCC5 + (ucRamSlot & 3) : 0;
+    vVerbose("Driver segment: ", g_ucDriverSegment, 2);
+    vVerbose("UNAPI slot: ", ucSlot, 2);
+    vVerbose("UNAPI entry: ", g_uiUnapiEntry, 4);
+    vVerbose("Network stub (temporary): ", uiStub, 4);
+    return bNetConnect();
+}
+
+static void vTransmit(const void *_pvSource, unsigned int _uiSize)
+{
+    if (g_pucNet)
+        ucNetRoutine(STUB_TRANSMIT, _pvSource, _uiSize);
+    else
+        vInfoTransmit(_pvSource, _uiSize);
+}
+
+static bool bReceive(void *_pvDestination, unsigned int _uiSize)
+{
+    if (g_pucNet)
+        return ucNetRoutine(STUB_RECEIVE, _pvDestination, _uiSize);
+    return bInfoReceive(_pvDestination, _uiSize);
+}
+
 bool bServerExchange(const void *_pvRequest, unsigned int _uiRequestSize, void *_pvAnswer, unsigned int _uiAnswerSize, void *_pvCRC)
 {
     bool    bTurbo = bHasTurbo();
@@ -679,8 +1013,8 @@ bool bServerExchange(const void *_pvRequest, unsigned int _uiRequestSize, void *
         vSetCPU(0);                         // Z80 mode: timings of the serial routines
     }
     vDI();
-    vInfoTransmit(_pvRequest, _uiRequestSize);
-    bReceived = bInfoReceive(_pvAnswer, _uiAnswerSize) && (!_pvCRC || bInfoReceive(_pvCRC, 2));
+    vTransmit(_pvRequest, _uiRequestSize);
+    bReceived = bReceive(_pvAnswer, _uiAnswerSize) && (!_pvCRC || bReceive(_pvCRC, 2));
     vEI();
     if (bTurbo)
         vSetCPU(cCPU);
@@ -739,7 +1073,13 @@ bool bAddServedDrives()
 
 void vPrintSerialLine()
 {
-    if (JioPort == 0xFF)
+    if (g_bNetwork)
+    {
+        vPrint("Network: TCP/IP UNAPI, server ");
+        vPrintServerAddress();
+        vPrint("\r\n");
+    }
+    else if (JioPort == 0xFF)
         vPrint("Serial line: joystick port 2\r\n");
     else if (JioPort == 0xFE)
         vPrint("Serial line: joystick port 1\r\n");
@@ -762,6 +1102,11 @@ bool bGetServerInfo()
     unsigned char   ucLines = 0;
     unsigned char   ucLine = 0;
 
+    if (g_bNetwork)
+    {
+        g_bAutoLine = false;
+        JioPort = STUB_PORT_UNAPI;
+    }
     if (g_bAutoLine)
     {
         aucLines[0] = ucDetectCartPort();
@@ -818,8 +1163,17 @@ bool bGetServerInfo()
 // before it is copied below MSX-DOS), with the address of GET_P2 and of the previous hook
 void vFillStub(unsigned char *_pucCopy, unsigned char *_pucBase, unsigned int _uiGetP2, unsigned int _uiHookOriginal)
 {
-    memcopy(_pucCopy, &stub_start, &stub_end - &stub_start);
-    vRelocateFor(_pucCopy, (unsigned int) _pucBase, &stub_reloc_start, (&stub_reloc_end - &stub_reloc_start) >> 1);
+    if (g_bNetwork)
+    {
+        vCopyNetStub(_pucCopy, (unsigned int) _pucBase);
+        // connection of the temporary copy kept (slot, connection, server, UNAPI entry)
+        memcopy(_pucCopy + STUB_UNAPI_SLOT, g_pucNet + STUB_UNAPI_SLOT, STUB_NET_END - STUB_UNAPI_SLOT);
+    }
+    else
+    {
+        memcopy(_pucCopy, &stub_start, &stub_end - &stub_start);
+        vRelocateFor(_pucCopy, (unsigned int) _pucBase, (unsigned int *) &stub_reloc_start, (&stub_reloc_end - &stub_reloc_start) >> 1);
+    }
 
     _pucCopy[STUB_SEGMENT] = g_ucDriverSegment;
     _pucCopy[STUB_AUTO_RETRY] = g_ucAutoRetry;
@@ -829,6 +1183,11 @@ void vFillStub(unsigned char *_pucCopy, unsigned char *_pucBase, unsigned int _u
     *((unsigned int*)(_pucCopy + STUB_GET_P2 + 1)) = _uiGetP2;
     *((unsigned int*)(_pucCopy + STUB_HOOK_ORIGINAL + 1)) = _uiHookOriginal;
     g_pbHandledDrives = (bool *) (_pucCopy + STUB_DRIVES);
+}
+
+unsigned int uiStubSize()
+{
+    return g_bNetwork ? uiNetStubSize() : (&stub_end - &stub_start);
 }
 
 // MSX-DOS 2: stub at HIMSAV (memory reserved before the restart of MSX-DOS), GO_BDOS hook (F37AH)
@@ -1104,7 +1463,7 @@ void vUsage(void)
 
     vPrint("\r\nUsage: ");
     vPrint(acName);
-    vPrint(" [+] [+A|-A] [+B|-B] ... [J1|J2|C[<port>]] [S] [V] [H]\r\n");
+    vPrint(" [+] [+A|-A] [+B|-B] ... [J1|J2|C[<port>]|U<ip>[:<port>]] [S] [V] [H]\r\n");
     vPrint("  +          Add / handle all the drives served by the server\r\n");
     vPrint("  +<drive>   Add / handle drive (A..H)\r\n");
     vPrint("  -<drive>   Remove / unhandle drive (A..H)\r\n");
@@ -1113,6 +1472,10 @@ void vUsage(void)
     vPrint("  C[<port>]  JIO cartridge instead of joystick port 2,\r\n");
     vPrint("             I/O port in hex (00, 20 or 30, detected\r\n");
     vPrint("             if not given)\r\n");
+    vPrint("  U<ip>[:<port>]\r\n");
+    vPrint("             Network through TCP/IP UNAPI\r\n");
+    vPrint("             (MSX-DOS 2): IP address of the\r\n");
+    vPrint("             server, port 1985 if not given\r\n");
     vPrint("  S          Show currently handled drives\r\n");
     vPrint("  V          Show the steps of the install\r\n");
     vPrint("  H          Show this help (also without parameters)\r\n");
@@ -1121,6 +1484,7 @@ void vUsage(void)
     vExample(acName, " +A +B       ; install and handle drives A and B\r\n");
     vExample(acName, " -C          ; remove drive C\r\n");
     vExample(acName, " C +         ; JIO cartridge (port detected)\r\n");
+    vExample(acName, " U192.168.1.10 + ; network (TCP/IP UNAPI)\r\n");
     vExample(acName, " S           ; list handled drives\r\n");
     vExample(acName, " H           ; show this message\r\n");
 }
@@ -1166,6 +1530,7 @@ __endasm;
 int main(int argc, char **argv)
 {
     bool            bInstalled;
+    bool            bNetArg;
     bool            bAddRequired;
     bool            bRemoveRequired;
     bool            bAddAll = false;
@@ -1185,7 +1550,17 @@ int main(int argc, char **argv)
 
     g_pbHandledDrives = pcBase + STUB_DRIVES;
     if (bInstalled)
+    {
         JioPort = pcBase[STUB_PORT];        // serial line of the installed driver
+        if (JioPort == STUB_PORT_UNAPI)
+        {
+            g_bNetwork = true;              // network link: routines of the installed stub
+            g_pucNet = pcBase;
+            for (unsigned char ucIndex = 0; ucIndex < 4; ucIndex++)
+                g_aucNetIP[ucIndex] = pcBase[STUB_NET_IP + ucIndex];
+            g_uiNetPort = (pcBase[STUB_NET_PORT] << 8) | pcBase[STUB_NET_PORT + 1];
+        }
+    }
 
     for (int iIndex = 1; iIndex < argc; iIndex++)
     {
@@ -1195,7 +1570,26 @@ int main(int argc, char **argv)
         {
             str_to_upper(szArg);
 
-            if ((szArg[0] == 'J') && ((szArg[1] == '1') || (szArg[1] == '2')) && !szArg[2])
+            bNetArg = szArg[0] == 'U';
+            if (bInstalled && (g_bNetwork != bNetArg) &&
+                (bNetArg || (szArg[0] == 'C') || ((szArg[0] == 'J') && szArg[1] && !szArg[2])))
+            {
+                vError("Link of the installed driver cannot be changed (serial line / network).\r\n", 1);
+                return g_iResult;
+            }
+            if (bNetArg)
+            {
+                // network link: U<server IP address>[:<port>] (TCP/IP UNAPI)
+                if (!bParseNetwork(szArg + 1))
+                {
+                    vError("Invalid server. Use U<IP address>[:<port>] (e.g. U192.168.1.10).\r\n", 1);
+                    return g_iResult;
+                }
+                g_bNetwork = true;
+                if (bInstalled && !bNetConnect())   // installed: new connection (other server)
+                    return g_iResult;
+            }
+            else if ((szArg[0] == 'J') && ((szArg[1] == '1') || (szArg[1] == '2')) && !szArg[2])
             {
                 // joystick port 1 or 2
                 JioPort = (szArg[1] == '1') ? 0xFE : 0xFF;
@@ -1321,8 +1715,10 @@ int main(int argc, char **argv)
     {
         if (bAddRequired)
         {
-            if (!bGetServerInfo() || (bAddAll && !bAddServedDrives()))
+            if ((g_bNetwork && !bNetPrepare()) || !bGetServerInfo() || (bAddAll && !bAddServedDrives()))
             {
+                if (g_ucDriverSegment)
+                    vFreeSegment(g_ucDriverSegment);    // UNAPI: network code (bNetPrepare)
                 puts("RFS not installed.\r\n");
                 return g_iResult;
             }
@@ -1351,20 +1747,21 @@ int main(int argc, char **argv)
                 vVerboseText("Restarting COMMAND.COM...\r\n");
                 vFinishDos1();
             }
+            bool bTurbo = bHasTurbo();
+
             vReserveMemory();
-            vVerbose("Memory reserved, HIMSAV: ", (unsigned int) HIMSAV, 4);
+            vVerbose("Memory reserved, stub at HIMSAV: ", (unsigned int) HIMSAV, 4);
+            vVerboseText("Testing the hook (RESET), restarting MSX-DOS...\r\n");
+            // No MSX-DOS call (0005H) below: the stub overwrites the top of the TPA up to HIMSAV, the BDOS entry of
+            // MSXDOS2.SYS (address in 0006H) may be there (network stub)
             vInstallJumper();
             vInstallStub();
-            HIMSAV[STUB_HAS_TURBO] = bHasTurbo();
-            vVerbose("Stub: ", (unsigned int) HIMSAV, 4);
-            vVerboseText("Testing the hook (RESET)...\r\n");
+            HIMSAV[STUB_HAS_TURBO] = bTurbo;
 __asm
   ld c,0x1D
   call 0xF37A
 __endasm;
-            vVerboseText("OK\r\n");
             vApplyDriveChanges();
-            vVerboseText("Restarting MSX-DOS...\r\n");
             vJumpTo(jumper_target);
         }
         else
@@ -1410,6 +1807,22 @@ _stub_end:
 _stub_reloc_start:
     INCBIN "stub.reloc"
 _stub_reloc_end:
+
+_stubunapi_start:
+    INCBIN "stubunapi"
+_stubunapi_end:
+
+_stubunapi_reloc_start:
+    INCBIN "stubunapi.reloc"
+_stubunapi_reloc_end:
+
+_unapiseg_start:
+    INCBIN "unapiseg"
+_unapiseg_end:
+
+_serialseg_start:
+    INCBIN "serialseg"
+_serialseg_end:
 
 _jumper_start:
     INCBIN "jumper"
