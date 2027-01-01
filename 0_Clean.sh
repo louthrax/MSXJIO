@@ -10,6 +10,7 @@ cd "$(dirname "$0")"
 ./clients/JIO_TIME/0_Clean.sh
 ./clients/JIO_ROM/0_Clean.sh
 ./clients/JIO_CAS/0_Clean.sh
+./clients/JIO_DENYONET/0_Clean.sh
 ./tools/JSM/0_Clean.sh
 ./server/0_Clean.sh
 rm -rf ./0_Builds
