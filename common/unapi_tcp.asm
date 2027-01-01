@@ -42,6 +42,18 @@ UnapiConn:	push	af
 		pop	af
 		jp	Unapi
 
+; TCPIP_WAIT. The DenYoNet BIOS (TCP/IP UNAPI BIOS 0.6, denyotcp.asm) writes its PREV_TIMER variable (the timer at
+; 9017H of its W5100 RAM) without mapping the W5100 in page 2: the 2 bytes of the caller at 9017H (the data of a
+; transmit from page 2...) are saved and restored.
+DENYO_PREV_TIMER equ	9017h
+UnapiWait:	ld	hl,(DENYO_PREV_TIMER)
+		push	hl
+		ld	a,TCPIP_WAIT
+		call	Unapi
+		pop	hl
+		ld	(DENYO_PREV_TIMER),hl
+		ret
+
 ; BC = min(BC, DE)
 MinBC:		ld	a,b
 		cp	d
@@ -246,10 +258,22 @@ NetTx_Send:	ld	de,(NetPtr)
 		call	UnapiConn
 		or	a
 		jr	z,NetTx_Sent
+		ld	b,a			; block refused (output buffer smaller than the 2 KB of the GR8NET, e.g.
+		ld	hl,(NetSize)		; DenYoNet, or size limit): halved, under 128 bytes a full buffer waited for
+		ld	a,h
+		or	a
+		jr	nz,NetTx_Half
+		ld	a,l
+		cp	128
+		jr	c,NetTx_Small
+NetTx_Half:	srl	h
+		rr	l
+		ld	(NetSize),hl
+		jr	NetTx_Send
+NetTx_Small:	ld	a,b
 		cp	ERR_BUFFER
 		ret	nz			; connection lost
-		ld	a,TCPIP_WAIT
-		call	Unapi
+		call	UnapiWait
 		ld	hl,(NetTime)
 		dec	hl
 		ld	(NetTime),hl
@@ -296,8 +320,7 @@ NetOpen_New:	NET_BUF_HL B_PARAMS		; parameters block: IP address, ports (little 
 		ld	(NetConn),a
 		ld	hl,OPEN_POLLS
 		ld	(NetTime),hl
-NetOpen_Wait:	ld	a,TCPIP_WAIT
-		call	Unapi
+NetOpen_Wait:	call	UnapiWait
 		ld	hl,0
 		ld	a,TCPIP_TCP_STATE
 		call	UnapiConn
