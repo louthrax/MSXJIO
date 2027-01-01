@@ -15,11 +15,14 @@
 ; Interrupts disabled by the callers (kept as the implementation leaves them).
 ; ------------------------------------------------------------------------------
 
-NET_BUF_SIZE	equ	64			; bounce buffer (data of pages 0 and 1, received data dropped, sync byte)
-B_PARAMS	equ	0			; offsets in NetBuf (unapi_tcp.asm): used one after the other, except the window
-B_SYNC		equ	0			; update byte sent while the sync byte is still there
-B_ZERO		equ	1
+NET_BUF_SIZE	equ	96			; bounce buffer (data of pages 0 and 1, sync byte), queue of the request
+NET_QUEUE	equ	80			; queue: start of NetBuf (NetQueue)
+B_SYNC		equ	0			; offsets in NetBuf (unapi_tcp.asm): used one after the other, except the window
+B_ZERO		equ	1			; update byte sent while the sync byte is still there
 B_DATA		equ	0
+B_DROP		equ	NET_QUEUE		; after the queue: used while the queue is sent (NetTx, NetOpen)
+DROP_SIZE	equ	NET_BUF_SIZE - NET_QUEUE
+B_PARAMS	equ	NET_QUEUE
 NET_BOUNCE	equ	1			; data of pages 0 and 1 copied through NetBuf (NetBlock)
 NET_STACK_SIZE	equ	160			; CALLF and the implementation
 
@@ -39,15 +42,15 @@ NetPort:	defw	0			; +21: its TCP port (big endian)
 
 KernelTx:	ld	d,b			; (RFS_TX: BC not 0)
 		ld	e,c
-		ld	bc,NetTx
+		ld	bc,NetQueue
 		jr	NetEnter
-KernelRx:	ld	bc,NetRx
+KernelRx:	ld	bc,NetRxQueue
 		jr	NetEnter
 DriverTx:	push	bc
-		ld	bc,NetTx
+		ld	bc,NetQueue
 		jr	Driver
 DriverRx:	push	bc
-		ld	bc,NetRx
+		ld	bc,NetRxQueue
 Driver:		ex	de,hl			; HL = data
 		pop	de			; DE = size
 		call	NetEnter
@@ -128,9 +131,65 @@ ENDM
 INCLUDE "../../common/unapi_tcp.asm"
 
 ; ------------------------------------------------------------------------------
+; The parts of a request (header, parameters) are queued at the start of NetBuf and sent at once before the receive
+; of the answer (every request of the kernel and of the driver waits for an answer): one TCP_SEND and one packet
+; instead of one per part. A part that does not fit is sent directly, after the queue.
+; NetQueue: HL = data, DE = size. NetRxQueue: receive (NetRx) after the queue is sent.
+; ------------------------------------------------------------------------------
+NetQueue:	ld	a,d
+		or	e
+		ret	z
+		push	hl
+		push	de
+		ld	hl,(NetQLen)
+		add	hl,de
+		ld	bc,NET_QUEUE+1
+		or	a
+		sbc	hl,bc
+		jr	nc,NetQueue_Full
+		add	hl,bc			; new length
+		ld	bc,(NetQLen)
+		ld	(NetQLen),hl
+		ld	hl,NetBuf
+		add	hl,bc
+		ex	de,hl			; DE = end of the queue
+		pop	bc
+		pop	hl
+		ldir
+		ret
+NetQueue_Full:	call	NetFlush
+		pop	de
+		pop	hl
+		ld	a,d
+		or	a
+		jr	nz,NetTx_Big
+		ld	a,e
+		cp	NET_QUEUE+1
+		jr	c,NetQueue		; fits in the empty queue
+NetTx_Big:	jp	NetTx
+
+NetRxQueue:	push	hl
+		push	de
+		call	NetFlush
+		pop	de
+		pop	hl
+		jp	NetRx
+
+NetFlush:	ld	hl,(NetQLen)
+		ld	a,h
+		or	l
+		ret	z
+		ex	de,hl
+		ld	hl,0
+		ld	(NetQLen),hl
+		ld	hl,NetBuf
+		jp	NetTx
+
+; ------------------------------------------------------------------------------
 ; Variables
 ; ------------------------------------------------------------------------------
 NetConn:	defb	0			; connection number (0: none)
+NetQLen:	defw	0			; bytes in the queue (NetQueue)
 NetSP:		defw	0			; stack of the caller
 NetBuf:		defs	NET_BUF_SIZE,0		; bounce buffer
 		defs	NET_STACK_SIZE,0

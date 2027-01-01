@@ -29,6 +29,8 @@ B_SYNC		equ	12			; byte received during the sync
 B_DATA		equ	16			; received data dropped (NetTx)
 NET_BOUNCE	equ	0			; no copy of the data through this buffer (NetBlock: page 1 seen in page 2)
 NET_BUF_SIZE	equ	STUB_BOUNCE_SIZE - B_DATA
+B_DROP		equ	B_DATA			; received data dropped (NetTx)
+DROP_SIZE	equ	NET_BUF_SIZE
 
 ; ------------------------------------------------------------------------------
 ; Entries (UNAPI_CODE, +3, +6), called by the stub: IY = stub, HL = data, DE = size. Transmit; receive: A = 1

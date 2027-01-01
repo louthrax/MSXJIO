@@ -9,7 +9,8 @@
 ;   NetConn             connection number (byte, 0: none), NetIP (4 bytes), NetPort (word, big endian): the server
 ;   NET_BUF_HL off      macro: HL = address of byte <off> of a small buffer out of page 1 (only DE changed)
 ;   B_PARAMS, B_ZERO, B_SYNC, B_DATA: offsets in it of the TCPIP_TCP_OPEN parameters (11 bytes), of the window update
-;                       byte, of the sync byte (not B_ZERO), of the data (NET_BUF_SIZE bytes: dropped data, data bounced)
+;                       byte, of the sync byte (not B_ZERO), of the data (NET_BUF_SIZE bytes: data bounced)
+;   B_DROP, DROP_SIZE   offset and size in it of the received data dropped before a transmit (NetTx)
 ;   NetBlock            with NetData, NetLeft and DE = maximum: BC = size of the next block (not across a page), HL =
 ;                       address given to the implementation. NET_BOUNCE 1: Carry for data of a page the implementation
 ;                       cannot see, BC at most NET_BUF_SIZE, copied through the buffer at B_DATA (NET_BOUNCE 0: no copy,
@@ -208,8 +209,8 @@ NetTx:		ld	(NetData),hl
 NetTx_Open:	call	NetOpen
 		or	a
 		ret	z
-NetTx_Drop:	NET_BUF_HL B_DATA
-		ld	bc,NET_BUF_SIZE
+NetTx_Drop:	NET_BUF_HL B_DROP
+		ld	bc,DROP_SIZE
 		call	NetRcv
 		ld	a,b
 		or	c
