@@ -14,11 +14,10 @@ set -euo pipefail
 #   UNAPI as DENYJIO.ROM), TPA 512 bytes smaller.
 # Usage: 0_Build.sh [--server <a.b.c.d>[:<port>]]
 #   --server   JIO server (default 192.168.1.10:1985), built in the flash images (changed when flashing by the
-#              /server: option of DENYOROM: FLASHJIO <a.b.c.d>[:<port>])
+#              /server: option of DENYOROM, see README.md)
 # Needs sjasmplus (DenYoNet BIOS, DENYOROM) and z88dk-z80asm (JIO).
-# 0_Builds: DENYJIO.ROM, DENYJIOD.ROM, FLASHJIO.BAT and FLASHJID.BAT (FLASHJIx [<server> [<slot>]]), DENYTCP.ROM (BIOS
-#   alone) and FLASHDNY.BAT (FLASHDNY <slot>), DENYOROM.COM (flash loader), DENYINIT.COM. Flashing: boot with ESC held
-#   first (README.md).
+# 0_Builds: DENYJIO.ROM, DENYJIOD.ROM (network boot images), DENYTCP.ROM (BIOS alone), DENYOROM.COM (flash
+#   loader), DENYINIT.COM. Flashing: boot with ESC held first (README.md).
 # 0_Temp: intermediate files, and DENYTEST.ROM: test image for openMSX (ASCII16 mapper in slot 1, test BIOS
 # teststub.asm, UNAPI implementation faked by a Tcl script)
 
@@ -53,7 +52,6 @@ asm denyotcp.asm "$OBJ/DENYTCP.ROM"
 asm denyorom.asm "$OBJ/DENYOROM.COM"
 cp "$OBJ/DENYTCP.ROM" "$OBJ/DENYOROM.COM" ./0_Builds/
 cp denyonet/original/denyinit.com ./0_Builds/DENYINIT.COM
-printf 'DENYOROM DENYTCP.ROM %%1\r\n' > ./0_Builds/FLASHDNY.BAT
 BIOS="$OBJ/DENYTCP.ROM"
 
 # JIO-ROM.COM built: ROM run in RAM, network code, symbols of the ROM
@@ -105,8 +103,6 @@ z88dk-z80asm -b -O"$OBJ" -o=teststub.bin teststub.asm
 image "$OBJ/DENYTEST.ROM" "$OBJ/teststub.bin" -DTEST
 python3 -c "import sys; d=open(sys.argv[1],'rb').read(); open(sys.argv[1],'wb').write(d.ljust(0x10000,b'\xff'))" "$OBJ/DENYTEST.ROM"
 
-printf 'DENYOROM DENYJIO.ROM %%2 /server:%%1\r\n' > ./0_Builds/FLASHJIO.BAT
-printf 'DENYOROM DENYJIOD.ROM %%2 /server:%%1\r\n' > ./0_Builds/FLASHJID.BAT
 for R in DENYJIO DENYJIOD; do
     python3 -c "import sys; d=open(sys.argv[1],'rb').read(); sys.exit(0 if d.count(b'JIOSRV') == 1 else 'JIOSRV mark: %d' % d.count(b'JIOSRV'))" ./0_Builds/$R.ROM
 done

@@ -1921,12 +1921,17 @@ INFO_S:	db	"Usage: DENYOROM <filename> [<slot>[-<subslot>]] [/mac:(keep|file|sho
 	db	"       /mac:<MAC>: Set the specified MAC address.",13,10
 	db	"                   MAC format: XX-XX-XX-XX-XX-XX, where X are hex digits",13,10
 	if	ORIGINAL = 0
-	db	"       /server:<IP>[:<port>]: JIO server of a JIO boot image (DENYJIO.ROM),",13,10
-	db	"                   port 1985 by default. Empty: server of the file kept.",13,10
+	db	"       /server:<IP>[:<port>]: JIO server of a JIO boot image (DENYJIO.ROM,",13,10
+	db	"                   DENYJIOD.ROM), port 1985 by default. Empty: kept.",13,10
 	endif
 	db	13,10
 	db	"Only the second 16K half of each 32K block is written,",13,10
 	db	"as if the Flash ROM were a 256K ROM mapped at page 1 only.",13,10
+	if	ORIGINAL = 0
+	db	"Boot with ESC held first: an initialized DenYoNet crashes while flashed.",13,10
+	db	13,10
+	db	"Example: DENYOROM DENYJIO.ROM 1 /server:192.168.1.10",13,10
+	endif
 	db	"$"
 OPENINGF_S:	db	"> Opening file... $"
 CANTOPEN_S:	db	"*** File not found or invalid filename",13,10,"$"

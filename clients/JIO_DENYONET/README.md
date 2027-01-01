@@ -40,9 +40,9 @@ Needs `sjasmplus` (https://github.com/z00m128/sjasmplus: DenYoNet BIOS, `DENYORO
 
 | File | |
 |---|---|
-| `DENYJIO.ROM`, `FLASHJIO.BAT` | network boot image through the UNAPI, and `FLASHJIO <server>[:<port>] <slot>` to flash it |
-| `DENYJIOD.ROM`, `FLASHJID.BAT` | network boot image with the direct access to the W5100, and `FLASHJID <server>[:<port>] <slot>` |
-| `DENYTCP.ROM`, `FLASHDNY.BAT` | DenYoNet BIOS alone (no network boot), and `FLASHDNY <slot>` |
+| `DENYJIO.ROM` | network boot image through the UNAPI |
+| `DENYJIOD.ROM` | network boot image with the direct access to the W5100 |
+| `DENYTCP.ROM` | DenYoNet BIOS alone (no network boot) |
 | `DENYOROM.COM` | flash loader |
 | `DENYINIT.COM` | initializes a DenYoNet left uninitialized (ESC held at boot) |
 
@@ -50,8 +50,9 @@ Needs `sjasmplus` (https://github.com/z00m128/sjasmplus: DenYoNet BIOS, `DENYORO
 
 1. Boot the MSX holding ESC until the DenYoNet message says it is not initialized. An initialized DenYoNet has its
    timer interrupt hook in the flash ROM that is being erased: the MSX would crash during the flashing.
-2. `FLASHJIO <server>[:<port>] <slot>`, `FLASHJID ...` or `FLASHDNY <slot>`. The MAC address in the cartridge is
-   kept. Always give the slot: without it, the slot 1 is written, whatever cartridge is there.
+2. `DENYOROM DENYJIO.ROM <slot> /server:<a.b.c.d>[:<port>]` (or `DENYJIOD.ROM`), or `DENYOROM DENYTCP.ROM <slot>`
+   for the BIOS alone. `DENYOROM` alone shows its options. The MAC address in the cartridge is kept. Always give the
+   slot: without it, the slot 1 is written, whatever cartridge is there.
 3. Switch the MSX off and on.
 
 If the new ROM does not work, the same steps with `denyonet/original/denyotcp.rom` put back the original BIOS: ESC at
