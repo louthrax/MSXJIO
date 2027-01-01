@@ -51,6 +51,9 @@ NETROM_SLOT	equ	13		; fields of netrom.asm: slot of the TCP/IP UNAPI implementat
 NETROM_ENTRY	equ	14		; its entry,
 NETROM_IP	equ	17		; IP address of the server,
 NETROM_PORT	equ	21		; its TCP port (big endian)
+NETROM_EXTBIO	equ	23		; EXTBIO hook handler (TCP/IP UNAPI implementation declared again),
+NETROM_OLDHOOK	equ	26		; previous EXTBIO hook (5 bytes)
+H_EXTBIO	equ	0FFCAh
 ENDIF
 
 MIN_SEGMENTS	equ	7		; 4 TPA, kernel code and data (MSX-DOS 2), ROM
@@ -320,6 +323,30 @@ IFDEF NETROM
 		call	NetReloc
 		pop	hl
 		call	NetPatch
+		; EXTBIO hook of the network code (hooks reset above: the TCP/IP UNAPI implementation is declared again)
+		ld	a,(HOKVLD)
+		rrca
+		jr	c,BootHookOk
+		ld	hl,H_EXTBIO		; EXTBIO, DISINT and ENAINT initialized
+		ld	de,H_EXTBIO+1
+		ld	bc,15-1
+		ld	(hl),0C9h
+		ldir
+		ld	hl,HOKVLD
+		set	0,(hl)
+BootHookOk:	ld	hl,(HIMEM)		; network code
+		ld	de,NETROM_OLDHOOK
+		add	hl,de
+		ex	de,hl
+		ld	hl,H_EXTBIO
+		ld	bc,5
+		ldir
+		ld	hl,(HIMEM)
+		ld	de,NETROM_EXTBIO
+		add	hl,de
+		ld	a,0C3h			; JP
+		ld	(H_EXTBIO),a
+		ld	(H_EXTBIO+1),hl
 BootNoNet2:
 ENDIF
 		; end of the initialization: H_RUNC of the ROM, boots MSXDOS2.SYS (or Disk BASIC)

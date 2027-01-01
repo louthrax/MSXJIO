@@ -39,6 +39,8 @@ UnapiAddr:	defw	0			; +14: its entry
 		ret
 NetIP:		defs	4,0			; +17: IP address of the server
 NetPort:	defw	0			; +21: its TCP port (big endian)
+		jp	NetExtbio		; +23: EXTBIO hook (set by the boot once the network code is below HIMEM)
+NetOldHook:	defs	5,0C9h			; +26: previous EXTBIO hook
 
 KernelTx:	ld	d,b			; (RFS_TX: BC not 0)
 		ld	e,c
@@ -92,6 +94,62 @@ NetJump:	call	0
 		pop	bc
 		ld	sp,(NetSP)
 		ret
+
+; ------------------------------------------------------------------------------
+; EXTBIO hook: the boot resets the hooks, the TCP/IP UNAPI implementation found before it (its slot and entry: Unapi)
+; is not in the chain any more. Declared again here (UNAPI discovery: DE = 2222H, name in ARG), for the programs
+; (JIOTIME U..., SofaRun, ...). A = 0: B incremented, A = 1: this one, A > 1: A decremented, then the previous hook.
+; ------------------------------------------------------------------------------
+ARG		equ	0F847h
+
+NetExtbio:	push	hl
+		push	bc
+		push	af
+		ld	a,d
+		cp	22h
+		jr	nz,NetExt_Old
+		cp	e
+		jr	nz,NetExt_Old
+		ld	hl,NetTcpIp
+		ld	de,ARG
+NetExt_Cmp:	ld	a,(de)			; name (upper case)
+		cp	'a'
+		jr	c,NetExt_Up
+		cp	'z'+1
+		jr	nc,NetExt_Up
+		sub	20h
+NetExt_Up:	cp	(hl)
+		jr	nz,NetExt_Old2
+		inc	hl
+		inc	de
+		or	a
+		jr	nz,NetExt_Cmp
+		pop	af
+		pop	bc
+		ld	de,2222h
+		or	a
+		jr	nz,NetExt_Get
+		inc	b			; A = 0: one more
+		pop	hl
+		jp	NetOldHook
+NetExt_Get:	cp	0FFh
+		jr	z,NetExt_Skip		; A = FFH: not for the implementations
+		dec	a
+		jr	nz,NetExt_Skip		; A > 1: A - 1 for the next ones
+		pop	hl			; A = 1: slot, segment FFH (ROM), entry
+		ld	a,(UnapiSlot)
+		ld	b,0FFh
+		ld	hl,(UnapiAddr)
+		ret
+NetExt_Skip:	pop	hl
+		jp	NetOldHook
+NetExt_Old2:	ld	de,2222h
+NetExt_Old:	pop	af
+		pop	bc
+		pop	hl
+		jp	NetOldHook
+
+NetTcpIp:	defb	"TCP/IP",0
 
 ; ------------------------------------------------------------------------------
 ; Block of the data at NetData: BC = min(NetLeft, DE, up to the end of its page), HL = address given to the
