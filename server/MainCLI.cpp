@@ -25,6 +25,7 @@
 #endif
 
 #include "InterfaceBluetoothSocket.h"
+#include "InterfaceTcpSocket.h"
 #include "InterfaceSerialPort.h"
 #include "Server.h"
 
@@ -334,6 +335,7 @@ int main(int argc, char *argv[])
     QCommandLineOption oSlowTxOption("slow-tx", "Disk image: slow transmission from the MSX.");
     QCommandLineOption oPortOption({"p", "port"}, "Serial port to use: name of the adapter between quotes as --list shows it (does not change from one boot to the next), or port (e.g. ttyUSB0, /dev/ttyUSB0, COM3). Default: first USB serial adapter (FTDI first).", "port");
     QCommandLineOption oBluetoothOption({"b", "bluetooth"}, "Connect by Bluetooth to the device <address> instead of a serial port.", "address");
+    QCommandLineOption oNetworkOption({"n", "network"}, QString("Wait for the MSX on the TCP port <port> (JIO.COM or JIO-ROM.COM U<address>, TCP/IP UNAPI) instead of a serial port. Port %1 if 0.").arg(JIO_TCP_PORT), "port");
     QCommandLineOption oListOption("list", "List the serial ports and exit.");
     QCommandLineOption oScanOption("scan-bluetooth", "Search the Bluetooth serial modules (HC-05, HC-06...), list them and exit.");
     QCommandLineOption oLogOption({"l", "log"}, "Also write the log to <file> (appended).", "file");
@@ -342,7 +344,7 @@ int main(int argc, char *argv[])
     QCommandLineOption oNoColorOption("no-color", "No colours on the console.");
 
     oParser.addOptions({ oImageOption, oDriveOption, oBootOption, oBinOption, oReadOnlyOption, oNoRxCRCOption, oNoTxCRCOption, oNoAutoRetryOption,
-                         oTimeoutOption, oSlowTxOption, oPortOption, oBluetoothOption, oListOption, oScanOption,
+                         oTimeoutOption, oSlowTxOption, oPortOption, oBluetoothOption, oNetworkOption, oListOption, oScanOption,
                          oLogOption, oQuietOption, oBriefOption, oNoColorOption });
     oParser.process(oApplication);
 
@@ -520,7 +522,12 @@ int main(int argc, char *argv[])
     // connection, attempted again until the device is present
     poServer->vSetRetryAlways(true);
 
-    if(oParser.isSet(oBluetoothOption))
+    if(oParser.isSet(oNetworkOption))
+    {
+        poServer->vSetInterface(eInterfaceNetwork);
+        poServer->vConnect(oParser.value(oNetworkOption));
+    }
+    else if(oParser.isSet(oBluetoothOption))
     {
         QString szAddress = oParser.value(oBluetoothOption);
 

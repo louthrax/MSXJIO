@@ -8,6 +8,7 @@
 #include "Server.h"
 #include "InterfaceSerialPort.h"
 #include "InterfaceBluetoothSocket.h"
+#include "InterfaceTcpSocket.h"
 #include "Pack.h"
 #include "Find.h"
 
@@ -1155,6 +1156,11 @@ void Server::vSetInterface(tdInterface _eInterface)
     case eInterfaceBluetooth:
         vLog(eLogInfo, "Switched to Bluetooth mode\n");
         m_poInterface = new InterfaceBluetoothSocket(this);
+        break;
+
+    case eInterfaceNetwork:
+        vLog(eLogInfo, "Switched to network mode\n");
+        m_poInterface = new InterfaceTcpSocket(this);
         break;
     }
 

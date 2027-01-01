@@ -24,6 +24,7 @@
 typedef enum {
     eInterfaceSerial,
     eInterfaceBluetooth,
+    eInterfaceNetwork,
 } tdInterface;
 
 typedef enum {

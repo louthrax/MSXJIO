@@ -2,6 +2,7 @@
     <qresource prefix="/">
         <file>icons/Bluetooth.svg</file>
         <file>icons/USB.svg</file>
+        <file>icons/Network.svg</file>
         <file>icons/connected.svg</file>
         <file>icons/connecting.svg</file>
         <file>icons/disconnected.svg</file>

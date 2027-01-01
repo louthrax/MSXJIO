@@ -19,6 +19,7 @@
 
 #include "MainWindow.h"
 #include "CasPlayer.h"
+#include "InterfaceTcpSocket.h"
 #include "ui_MainWindow.h"
 
 /*
@@ -253,6 +254,7 @@ MainWindow::MainWindow() :
     connect(m_poUI->bluetoothButton, &QPushButton::clicked, this, &MainWindow::onButtonClicked);
     connect(m_poUI->autoRetry, &QPushButton::clicked, this, &MainWindow::onButtonClicked);
     connect(m_poUI->USBButton, &QPushButton::clicked, this, &MainWindow::onButtonClicked);
+    connect(m_poUI->networkButton, &QPushButton::clicked, this, &MainWindow::onButtonClicked);
     connect(m_poUI->TxCRC, &QPushButton::clicked, this, &MainWindow::onButtonClicked);
     connect(m_poUI->RxCRC, &QPushButton::clicked, this, &MainWindow::onButtonClicked);
     connect(m_poUI->serveImageButton, &QPushButton::clicked, this, &MainWindow::onButtonClicked);
@@ -332,6 +334,7 @@ MainWindow::MainWindow() :
     m_oSelectedSerialID = m_poSettings->value("SelectedSerialID").toString();
     m_oSelectedBlueToothID = m_poSettings->value("SelectedBlueToothID").toString();
     m_oSelectedBlueToothName = m_poSettings->value("SelectedBlueToothName").toString();
+    m_oSelectedNetworkID = m_poSettings->value("SelectedNetworkID", QString::number(JIO_TCP_PORT)).toString();
     m_poUI->imagePathLineEdit->setText(szLocalPath(m_poSettings->value("LastMediaInserted").toString()));
     onImagePathValidated();
     m_poServer->roDrive().m_oLastPathBrowsed = m_poSettings->value("LastPathBrowsed").toString();
@@ -344,6 +347,7 @@ MainWindow::MainWindow() :
     m_eSelectedInterface = eInterfaceBluetooth;
     m_poUI->bluetoothButton->hide();
     m_poUI->USBButton->hide();
+    m_poUI->networkButton->hide();
     m_poUI->commandLinePushButton->hide();      // no command line server on Android
     // row of the pages: icons only (the window is not narrower than this row, the screen of a phone is), short texts
     for(QPushButton *poButton : { m_poUI->serveImageButton, m_poUI->serveDirectoriesButton, m_poUI->serveBinButton })
@@ -359,6 +363,7 @@ MainWindow::MainWindow() :
     poGroup->setExclusive(true);
     poGroup->addButton(m_poUI->USBButton);
     poGroup->addButton(m_poUI->bluetoothButton);
+    poGroup->addButton(m_poUI->networkButton);
 
     /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
     QButtonGroup	*poServeModeGroup = new QButtonGroup(this);
@@ -371,6 +376,7 @@ MainWindow::MainWindow() :
 
     m_poUI->bluetoothButton->setChecked(m_eSelectedInterface == eInterfaceBluetooth);
     m_poUI->USBButton->setChecked(m_eSelectedInterface == eInterfaceSerial);
+    m_poUI->networkButton->setChecked(m_eSelectedInterface == eInterfaceNetwork);
 
     m_poUI->RxCRC->setChecked(m_poServer->m_bRxCRC);
     m_poUI->TxCRC->setChecked(m_poServer->m_bTxCRC);
@@ -419,6 +425,7 @@ MainWindow::MainWindow() :
     m_poUI->namesListWidget->setToolTip("List of available communication devices.");
     m_poUI->bluetoothButton->setToolTip("Select the Bluetooth interface.");
     m_poUI->USBButton->setToolTip("Select the USB interface.");
+    m_poUI->networkButton->setToolTip("Select the network interface (TCP/IP UNAPI on the MSX: JIO U<address>, JIO-ROM U<address>).\nThe address field is the TCP port listened to.");
     m_poUI->refreshPushButton->setToolTip("Search for available devices again.");
     m_poUI->clearPushButton->setToolTip("Clear the log output.");
     m_poUI->commandLinePushButton->setToolTip("Copy to the clipboard the command line of the command line server (JIOServerCLI)\nwith the current configuration, also shown in the log.");
@@ -646,6 +653,7 @@ void MainWindow::vSaveSettings()
     m_poSettings->setValue("SelectedSerialID", m_oSelectedSerialID);
     m_poSettings->setValue("SelectedBlueToothID", m_oSelectedBlueToothID);
     m_poSettings->setValue("SelectedBlueToothName", m_oSelectedBlueToothName);
+    m_poSettings->setValue("SelectedNetworkID", m_oSelectedNetworkID);
     m_poSettings->setValue("RxCRC", m_poServer->m_bRxCRC);
     m_poSettings->setValue("TxCRC", m_poServer->m_bTxCRC);
     m_poSettings->setValue("AutoRetry", m_poServer->m_bAutoRetry);
@@ -937,6 +945,10 @@ void MainWindow::onButtonClicked()
     else if(poSender == m_poUI->USBButton)
     {
         vSetInterface(eInterfaceSerial);
+    }
+    else if(poSender == m_poUI->networkButton)
+    {
+        vSetInterface(eInterfaceNetwork);
     }
 #endif
     else if(poSender == m_poUI->fileSelectPushButton)
@@ -1387,7 +1399,7 @@ QString MainWindow::szCommandLine()
     if(m_poServer->m_bReadOnly) aszArguments << "-r";
 
     if(!roSelectedID().isEmpty())
-        aszArguments << (m_eSelectedInterface == eInterfaceBluetooth ? "-b" : "-p") << roSelectedID();
+        aszArguments << (m_eSelectedInterface == eInterfaceBluetooth ? "-b" : m_eSelectedInterface == eInterfaceNetwork ? "-n" : "-p") << roSelectedID();
 
     for(QString &rszArgument : aszArguments)
         rszArgument = szQuoteArgument(rszArgument);
@@ -1409,6 +1421,7 @@ QString &MainWindow::roSelectedID()
     {
     case eInterfaceSerial:		return m_oSelectedSerialID;
     case eInterfaceBluetooth:	return m_oSelectedBlueToothID;
+    case eInterfaceNetwork:		return m_oSelectedNetworkID;
     }
 
     return soEmptyString;

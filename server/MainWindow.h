@@ -116,6 +116,7 @@ private:
     tdPage                          m_ePage = ePageImage;
     QString                         m_oSelectedSerialID;
     QString                         m_oSelectedBlueToothID;
+    QString                         m_oSelectedNetworkID;          // TCP port listened to
     QString                         m_oSelectedBlueToothName;      // name of m_oSelectedBlueToothID, shown in the address field
     QString                         &roSelectedID();
     void                            vShowSelectedID();
