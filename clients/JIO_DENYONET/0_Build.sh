@@ -8,9 +8,10 @@ set -euo pipefail
 #   1, 2: the JIO MSX-DOS 2 ROM run in RAM (clients/JIO_MSX-DOS, target dos2ram) and its kernel
 # The network code and the symbols of the ROM are those of JIO-ROM.COM (clients/JIO_ROM, built first).
 # Usage: 0_Build.sh [--server <a.b.c.d>[:<port>]] [--bios <DenYoNet BIOS>]
-#   --server   JIO server (default 192.168.1.10:1985), built in the flash
+#   --server   JIO server (default 192.168.1.10:1985), built in the flash image (changed when flashing by the /server:
+#              option of DENYOROM: FLASHJIO <a.b.c.d>[:<port>])
 #   --bios     default: ../../../DenYoNet/0_Builds/DENYTCP.ROM
-# 0_Builds: DENYJIO.ROM, DENYOROM.COM (flash loader), FLASHJIO.BAT (FLASHJIO <slot>: boot with ESC held first).
+# 0_Builds: DENYJIO.ROM, DENYOROM.COM (flash loader), FLASHJIO.BAT (FLASHJIO [<server> [<slot>]]: boot with ESC held first).
 # 0_Temp: intermediate files, and DENYTEST.ROM: test image for openMSX (ASCII16 mapper in slot 1, test BIOS
 # teststub.asm, UNAPI implementation faked by a Tcl script)
 
@@ -72,6 +73,7 @@ image "$OBJ/DENYTEST.ROM" "$OBJ/teststub.bin" -DTEST
 python3 -c "import sys; d=open(sys.argv[1],'rb').read(); open(sys.argv[1],'wb').write(d.ljust(0x10000,b'\xff'))" "$OBJ/DENYTEST.ROM"
 
 cp "$(dirname "$BIOS")/DENYOROM.COM" ./0_Builds/
-printf 'DENYOROM DENYJIO.ROM %%1\r\n' > ./0_Builds/FLASHJIO.BAT
+printf 'DENYOROM DENYJIO.ROM %%2 /server:%%1\r\n' > ./0_Builds/FLASHJIO.BAT
+python3 -c "import sys; d=open(sys.argv[1],'rb').read(); sys.exit(0 if d.count(b'JIOSRV') == 1 else 'JIOSRV mark: %d' % d.count(b'JIOSRV'))" ./0_Builds/DENYJIO.ROM
 echo "Server: $(awk '/SERVER_IP/ {printf "%s.", $3} /SERVER_PORT/ {printf ":%s", $3}' "$OBJ/server.inc" | sed 's/\.:/:/')"
 ls -l ./0_Builds

@@ -3,7 +3,7 @@
 ; Loader of the JIO boot of the DenYoNet flash (see jiodeny.asm): copied to LOADER_ADR (page 3) and started by the
 ; H_STKE hook, once all the ROMs are initialized (BIOS, MSX BASIC not started yet: page 0 main ROM, page 1 DenYoNet,
 ; pages 2 and 3 RAM). As JIO-ROM.COM (clients/JIO_ROM/jiorom.asm) from MSX-DOS 1, with the network link always on
-; (server of 0_Build.sh) and the ROM and its kernel read from the flash: starts MSX-DOS 2 with the JIO MSX-DOS 2 ROM
+; (server of 0_Build.sh, or of the /server: option of DENYOROM: ServerField) and the ROM and its kernel read from the flash: starts MSX-DOS 2 with the JIO MSX-DOS 2 ROM
 ; run in RAM (common/ramrom_boot.asm). On an error, the message is shown and the normal boot goes on (return).
 ; Needs a memory mapper of 128 KB (7 segments at least) in the RAM slot of pages 2 and 3.
 ; ------------------------------------------------------------------------------
@@ -29,13 +29,10 @@ KERNEL_BLOCK	equ	2
 		call	NetFind
 		ld	de,MSG_NOUNAPI
 		jp	c,PrintString
-		ld	ix,BootNet-BOOT_ADR+BootCode+NETROM_IP
-		ld	(ix+0),SERVER_IP0
-		ld	(ix+1),SERVER_IP1
-		ld	(ix+2),SERVER_IP2
-		ld	(ix+3),SERVER_IP3
-		ld	(ix+4),SERVER_PORT / 256	; NETROM_PORT (just after NETROM_IP), big endian
-		ld	(ix+5),SERVER_PORT % 256
+		ld	hl,ServerField
+		ld	de,BootNet-BOOT_ADR+BootCode+NETROM_IP
+		ld	bc,6			; NETROM_IP, NETROM_PORT (just after it)
+		ldir
 		ld	a,1
 		ld	(BootNetOn-BOOT_ADR+BootCode),a
 		call	ShowServer
@@ -168,6 +165,11 @@ NetFind:	ld	a,(HOKVLD_N)
 		ret
 
 TcpIpName:	defb	"TCP/IP",0
+
+; Server: after the "JIOSRV" mark (once in the flash image), changed in the image by DENYOROM /server:<a.b.c.d>[:<port>]
+ServerMark:	defb	"JIOSRV"
+ServerField:	defb	SERVER_IP0,SERVER_IP1,SERVER_IP2,SERVER_IP3
+		defb	SERVER_PORT / 256,SERVER_PORT % 256	; big endian
 
 ; Server shown (fields of the network code)
 ShowServer:	ld	de,MSG_SERVER
