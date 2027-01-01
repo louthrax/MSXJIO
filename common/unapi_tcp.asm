@@ -100,6 +100,9 @@ NetRcv:		ex	de,hl
 
 ; ------------------------------------------------------------------------------
 ; Receive: F0H sync then DE bytes at HL. A = 1 received, 0 time-out.
+; The sync is read by blocks, as the data: at most the bytes left, never beyond this part of the answer (before its
+; F0H, the server sends only FFH bytes). The data after the F0H are moved to the start of the block. Reading the
+; sync byte by byte made a call and a window update packet of the implementation for each byte.
 ; ------------------------------------------------------------------------------
 NetRx:		ld	(NetData),hl
 		ld	(NetLeft),de
@@ -107,52 +110,68 @@ NetRx:		ld	(NetData),hl
 		ld	(NetSync),a
 NetRx_Time:	ld	hl,RX_POLLS
 		ld	(NetTime),hl
-NetRx_Loop:	ld	a,(NetSync)
-		or	a
-		jr	nz,NetRx_Data
-		NET_BUF_HL B_SYNC		; sync: one byte at a time, up to F0H
-		ld	bc,1
-		call	NetRcv
-		ld	a,b
-		or	c
-		jr	z,NetRx_None
-		call	RxWindow
-		NET_BUF_HL B_SYNC
-		ld	a,(hl)
-		cp	0F0h
-		jr	nz,NetRx_Time
-		ld	a,1
-		ld	(NetSync),a
-		jr	NetRx_Time
-
-NetRx_Data:	ld	hl,(NetLeft)
+NetRx_Loop:	ld	hl,(NetLeft)
 		ld	a,h
 		or	l
+		jr	nz,NetRx_Block
+		ld	a,(NetSync)
+		or	a
 		ld	a,1
-		ret	z			; received
-		ld	de,NET_RX_BLOCK
+		ret	nz			; received
+		NET_BUF_HL B_SYNC		; no data: the sync byte alone
+		ld	bc,1
+		jr	NetRx_Rcv
+NetRx_Block:	ld	de,NET_RX_BLOCK
 		call	NetBlock
+NetRx_Rcv:
 IF NET_BOUNCE
 		push	af			; Cx: through the buffer
 ENDIF
+		push	hl
 		call	NetRcv
-		NET_UNBLOCK
+		pop	hl
+		push	bc			; bytes received (window)
+		ld	a,(NetSync)
+		or	a
+		jr	nz,NetRx_Data
+		ld	a,b
+		or	c
+		jr	z,NetRx_Data
+		ld	d,h
+		ld	e,l
+		ld	a,0F0h
+		cpir				; Z: sync found, BC = data after it (else 0)
+		jr	nz,NetRx_Data
+		ld	a,1
+		ld	(NetSync),a
+		ld	a,b
+		or	c
+		jr	z,NetRx_Data
+		push	bc
+		ldir				; data to the start of the block
+		pop	bc
+NetRx_Data:	NET_UNBLOCK
+		pop	de			; DE = bytes received, BC = data
 IF NET_BOUNCE
 		pop	af
 		jr	nc,NetRx_Got
 		ld	a,b
 		or	c
 		jr	z,NetRx_Got
+		push	de
 		push	bc			; buffer -> data
 		NET_BUF_HL B_DATA
 		ld	de,(NetData)
 		ldir
 		pop	bc
+		pop	de
 ENDIF
-NetRx_Got:	ld	a,b
-		or	c
+NetRx_Got:	ld	a,d
+		or	e
 		jr	z,NetRx_None
 		push	bc
+		ld	b,d
+		ld	c,e
 		call	RxWindow
 		pop	bc
 		call	NetAdvance
@@ -170,6 +189,8 @@ NetRx_None:	ld	hl,(NetTime)
 ; ------------------------------------------------------------------------------
 ; Transmit DE bytes at HL (stopped on an error). Connection lost before (server restarted) or not made yet: connected
 ; first. The data received before are dropped (answers to a request abandoned after a time-out).
+; The GR8NET needs these calls before each transmit (TCP_STATE, TCP_RCV): sent without them, the transmits of a
+; request hang it sooner or later (no packet sent any more, link lost).
 ; ------------------------------------------------------------------------------
 NetTx:		ld	(NetData),hl
 		ld	(NetLeft),de
