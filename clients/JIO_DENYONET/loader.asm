@@ -25,9 +25,6 @@ KERNEL_BLOCK	equ	2
 
 		org	LOADER_ADR
 
-		ld	de,MSG_TITLE
-		call	PrintString
-
 		; TCP/IP UNAPI implementation (the DenYoNet BIOS sets up its hardware there, waits for the DHCP)
 		call	NetFind
 		ld	de,MSG_NOUNAPI
@@ -165,6 +162,8 @@ NetFind:	ld	a,(HOKVLD_N)
 		call	PrintString
 		pop	af
 		call	PrintSlot
+		ld	de,MSG_CRLF
+		call	PrintString
 		or	a
 		ret
 
@@ -260,15 +259,15 @@ Slot3:		defb	0
 INCLUDE "../../common/ramrom_boot.asm"
 
 ; ------------------------------------------------------------------------------
-MSG_TITLE:	defb	"JIO: MSX-DOS 2 from the network",13,10,"$"
-MSG_NOUNAPI:	defb	"No TCP/IP UNAPI implementation in ROM found",13,10,"$"
-MSG_NET:	defb	"Network: TCP/IP UNAPI, slot $"
-MSG_SERVER:	defb	", server $"
+; Lines of 28 characters at most: the screen has 29 columns (SCREEN 1 of the MSX2+ of Sony...). Title: jiodeny.asm.
+MSG_NOUNAPI:	defb	"No TCP/IP UNAPI in ROM",13,10,"$"
+MSG_NET:	defb	"TCP/IP UNAPI: slot $"
+MSG_SERVER:	defb	"Server: $"
 MSG_RAM:	defb	"RAM of pages 2-3: $"
-MSG_MAPSIZE:	defb	13,10,"Mapper of page 2: $"
+MSG_MAPSIZE:	defb	13,10,"Mapper: $"
 MSG_SEGMENTS:	defb	" segments",13,10,"$"
-MSG_SLOTS:	defb	"The RAM of pages 2 and 3 is not in the same slot",13,10,"$"
-MSG_MAPPER:	defb	"Memory mapper of 128 KB needed",13,10,"$"
+MSG_SLOTS:	defb	"RAM of pages 2-3 not in the",13,10,"same slot",13,10,"$"
+MSG_MAPPER:	defb	"128 KB memory mapper needed",13,10,"$"
 MSG_START:	defb	"Starting MSX-DOS 2...",13,10,"$"
 MSG_CRLF:	defb	13,10,"$"
 

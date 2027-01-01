@@ -76,9 +76,10 @@ PrintRom:	ld	a,(hl)
 		inc	hl
 		jr	PrintRom
 
-MSG_INIT:	defb	"JIO: MSX-DOS 2 from the network",13,10
+; (lines of 28 characters at most: at boot the screen has 29 columns, SCREEN 1 of the MSX2+ of Sony...)
+MSG_INIT:	defb	"JIO: MSX-DOS 2 from network",13,10
 		defb	"(J held: normal boot)",13,10,13,10,0
-MSG_ROOM:	defb	"JIO: not enough memory in page 3",13,10,0
+MSG_ROOM:	defb	"JIO: no room in page 3",13,10,0
 
 LoaderImage:	BINARY	"0_Temp/loader.bin"
 LoaderEnd:
