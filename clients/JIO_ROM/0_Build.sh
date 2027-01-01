@@ -14,6 +14,25 @@ mkdir -p "$OBJ" ./0_Builds
 
 ../JIO_MSX-DOS/0_Build.sh dos2ram --no-iar > /dev/null
 
+# network link (U option): network code (relocatable), addresses of the serial routines of the ROM it replaces
+z88dk-z80asm -b -m -reloc-info -O"$OBJ" -o=netrom.bin netrom.asm
+rm -f netrom.o
+# fields of netrom.asm at the offsets of ramrom_boot.asm (NETROM_*)
+for V in UnapiSlot:SLOT UnapiAddr:ENTRY NetIP:IP NetPort:PORT; do
+    ADDR=$(grep -E "^${V%%:*} " "$OBJ/netrom.map" | sed -E 's/.*= \$([0-9A-Fa-f]+).*/\1/')
+    WANT=$(grep -E "^NETROM_${V##*:}[[:space:]]" ../../common/ramrom_boot.asm | awk '{print $3}')
+    if [ $((0x$ADDR)) -ne $((WANT)) ]; then
+        echo "netrom.asm: ${V%%:*} at $ADDR, NETROM_${V##*:} is $WANT in ramrom_boot.asm" >&2
+        exit 1
+    fi
+done
+MAP=../JIO_MSX-DOS/0_Temp/dos2_ram/jio_dos2_ram.map
+for S in J_TXSEG:ROM_J_TXSEG J_RX1:ROM_J_RX1 vJIOTransmit:ROM_TX bJIOReceive:ROM_RX; do
+    ADDR=$(grep -E "^${S%%:*} " "$MAP" | sed -E 's/.*= \$([0-9A-Fa-f]+).*/\1/')
+    [ -n "$ADDR" ] || { echo "${S%%:*} not found in $MAP" >&2; exit 1; }
+    echo "${S##*:}	equ	0${ADDR}h"
+done > "$OBJ/romsyms.inc"
+
 z88dk-z80asm -b -d -l -m -O"$OBJ" -o=JIO-ROM.COM jiorom.asm
 cp "$OBJ/JIO-ROM.COM" ./0_Builds/
 echo "0_Builds/JIO-ROM.COM"

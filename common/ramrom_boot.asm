@@ -11,6 +11,13 @@
 ; INIT of the ROM is called (first disk interface), then the INIT of the disk ROMs already there (local drives, e.g.
 ; the floppy drive) and the H_RUNC hook of the ROM, which ends the initialization and boots MSXDOS2.SYS.
 ; Needs a memory mapper of 128 KB (7 segments at least) in the RAM slot of pages 2 and 3 (and 1 with MSX-DOS 1).
+; NETROM (JIO-ROM.COM, network link): the network code (clients/JIO_ROM/netrom.asm, relocatable) is in the boot code,
+; relocated there before the INIT of the ROM, the serial routines of the ROM (kernel: J_TXSEG, J_RX1, driver:
+; vJIOTransmit, bJIOReceive) replaced by jumps to it (NetPatch). After the INIT of the disk ROMs, it is moved below
+; HIMEM, lowered by its size as by the INIT of an extension ROM (MEMSIZ, STKTOP, NULBUF and the stack of the boot
+; lowered too): MSX-DOS 2 allocates its memory of page 3 below it at H_RUNC, out of the TPA. The jumps are set again.
+; Defined by the including file with NETROM: NetOn in the boot code set (BootNetOn), the fields of the network code
+; set (BootNet + NETROM_*), ROM_J_TXSEG, ROM_J_RX1 (kernel addresses), ROM_TX, ROM_RX (driver addresses, page 1).
 ;
 ; Defined by the including file: PrintChar (character A to the screen, registers kept), Buffer (256 bytes, not in
 ; page 2)
@@ -37,6 +44,14 @@ H_PHYD		equ	0FFA7h		; physical disk access (patched by the disk ROMs)
 HOOKEND		equ	0FFD8h		; last byte of the hooks (ENAINT)
 
 ROM_INIT	equ	4002h		; INIT handler of a ROM (header)
+HIMSAV		equ	0F349h		; top of the memory of MSX-DOS (disk system)
+
+IFDEF NETROM
+NETROM_SLOT	equ	13		; fields of netrom.asm: slot of the TCP/IP UNAPI implementation,
+NETROM_ENTRY	equ	14		; its entry,
+NETROM_IP	equ	17		; IP address of the server,
+NETROM_PORT	equ	21		; its TCP port (big endian)
+ENDIF
 
 MIN_SEGMENTS	equ	7		; 4 TPA, kernel code and data (MSX-DOS 2), ROM
 
@@ -57,6 +72,9 @@ SetSegments1:	cp	MIN_SEGMENTS
 		ld	(BootRomSeg-BOOT_ADR+BootCode),a	; top segment: ROM
 		sub	2
 		ld	(KernelSeg),a		; CODE_S of the ROM: kernel code
+IFDEF NETROM
+		ld	(BootKernelSeg-BOOT_ADR+BootCode),a
+ENDIF
 		or	a
 		ret
 
@@ -224,6 +242,19 @@ Boot:		ld	sp,BOOT_SP
 		call	SetPage0
 		ld	a,(BootRomSeg)
 		out	(0FDh),a
+IFDEF NETROM
+		; network link: network code relocated where it is (boot code), serial routines of the ROM replaced
+		ld	a,(BootNetOn)
+		or	a
+		jr	z,BootNoNet1
+		ld	de,BootNet
+		ld	b,d
+		ld	c,e
+		call	NetReloc
+		ld	hl,BootNet
+		call	NetPatch
+BootNoNet1:
+ENDIF
 		; INIT of the ROM (first disk interface, MSX-DOS 2 kernel), then of the other disk ROMs
 		ld	hl,BootSlots
 		ld	a,(BootNSlots)
@@ -252,6 +283,45 @@ BootInit:	push	bc
 		inc	hl
 		pop	bc
 		djnz	BootInit
+IFDEF NETROM
+		; network link: network code moved below HIMEM (lowered), the jumps of the ROM set again
+		di
+		ld	a,(BootNetOn)
+		or	a
+		jr	z,BootNoNet2
+		ld	de,-(BootNetEnd-BootNet)
+		ld	hl,(MEMSIZ)
+		add	hl,de
+		ld	(MEMSIZ),hl
+		ld	hl,(NULBUF)
+		add	hl,de
+		ld	(NULBUF),hl
+		ld	hl,(STKTOP)
+		add	hl,de
+		ld	(STKTOP),hl
+		ld	sp,hl			; stack of the boot below the network code (nothing on it here)
+		ld	hl,(HIMEM)
+		add	hl,de
+		ld	(HIMEM),hl
+		push	hl
+		ex	de,hl
+		ld	hl,BootNet
+		ld	bc,BootNetEnd-BootNet
+		ldir				; live copy (connection kept)
+		pop	de			; DE = new address
+		ld	h,d
+		ld	l,e
+		ld	bc,BootNet
+		or	a
+		sbc	hl,bc
+		ld	b,h
+		ld	c,l			; BC = new address - BootNet
+		push	de
+		call	NetReloc
+		pop	hl
+		call	NetPatch
+BootNoNet2:
+ENDIF
 		; end of the initialization: H_RUNC of the ROM, boots MSXDOS2.SYS (or Disk BASIC)
 		call	H_RUNC
 		; initialization canceled (SHIFT key, no memory mapper): MSX reset
@@ -261,6 +331,93 @@ BootInit:	push	bc
 BootRomSeg:	defb	0			; segment of the ROM
 BootNSlots:	defb	0			; slots whose INIT is called
 BootSlots:	defs	5,0			; the ROM (RAM slot), the disk interfaces already there
+
+IFDEF NETROM
+; ------------------------------------------------------------------------------
+; Network code at DE relocated by BC (added to the addresses of BootNetReloc)
+; ------------------------------------------------------------------------------
+NetReloc:	ld	hl,BootNetReloc
+NetReloc1:	push	hl
+		ld	a,(hl)
+		inc	hl
+		ld	h,(hl)
+		ld	l,a
+		add	hl,de			; address of the word
+		ld	a,(hl)
+		add	a,c
+		ld	(hl),a
+		inc	hl
+		ld	a,(hl)
+		adc	a,b
+		ld	(hl),a
+		pop	hl
+		inc	hl
+		inc	hl
+		push	de
+		ld	de,BootNetRelocEnd
+		or	a
+		sbc	hl,de
+		add	hl,de
+		pop	de
+		jr	c,NetReloc1
+		ret
+
+; ------------------------------------------------------------------------------
+; Serial routines of the ROM replaced by jumps to the entries of the network code at HL (segment mapped in page 2,
+; page 2 back to segment 1 of the TPA)
+; ------------------------------------------------------------------------------
+NetPatch:	ld	ix,NetPatches
+		ld	b,4
+NetPatch1:	ld	a,(ix+0)		; 0: kernel, 1: ROM
+		or	a
+		ld	a,(BootKernelSeg)
+		jr	z,NetPatch2
+		ld	a,(BootRomSeg)
+NetPatch2:	out	(0FEh),a
+		ld	e,(ix+1)
+		ld	a,(ix+2)
+		and	3Fh
+		or	80h
+		ld	d,a			; address in page 2
+		ld	a,0C3h			; JP entry
+		ld	(de),a
+		inc	de
+		ld	a,(ix+3)		; offset of the entry
+		add	a,l
+		ld	(de),a
+		inc	de
+		ld	a,h
+		adc	a,0
+		ld	(de),a
+		inc	ix
+		inc	ix
+		inc	ix
+		inc	ix
+		djnz	NetPatch1
+		ld	a,1
+		out	(0FEh),a
+		ret
+
+NetPatches:	defb	0
+		defw	ROM_J_TXSEG
+		defb	0			; KernelTx
+		defb	0
+		defw	ROM_J_RX1
+		defb	3			; KernelRx
+		defb	1
+		defw	ROM_TX
+		defb	6			; DriverTx
+		defb	1
+		defw	ROM_RX
+		defb	9			; DriverRx
+
+BootNetOn:	defb	0			; network link
+BootKernelSeg:	defb	0			; segment of the kernel code
+BootNet:	BINARY	"0_Temp/netrom.bin"	; network code (relocatable, run here during the INIT)
+BootNetEnd:
+BootNetReloc:	BINARY	"0_Temp/netrom.reloc"
+BootNetRelocEnd:
+ENDIF
 		DEPHASE
 BootCodeEnd:
 
