@@ -298,8 +298,73 @@ __asm
 __endasm;
 }
 
+/*
+ =======================================================================================================================
+    Network link: the parts of a request (header, parameters) are queued and sent at once, in one TCP_SEND of the
+    network stub (one call of the TCP/IP implementation and one packet, instead of one per part: the GR8NET hangs
+    sooner or later when transmits follow each other). The queue is sent before any receive, before the data of the
+    TPA in page 2 (not readable here) and at the end of the BDOS function. A part too big for the queue is sent
+    directly, after it.
+ =======================================================================================================================
+ */
+#define NET_QUEUE_SIZE 160
+
+unsigned char g_aucNetQueue[NET_QUEUE_SIZE] = { 0 };
+unsigned char *g_pucNetQueue = g_aucNetQueue;  // pointer: the address is relocated (not split in bytes)
+unsigned int  g_uiNetQueued = 0;
+void          (*g_pfNetTransmit)(const void *, unsigned int) = 0;      // entries of the network stub
+bool          (*g_pfNetReceive)(void *, unsigned int) = 0;
+void          (*g_pfNetTpaTransmit)(const void *, unsigned int) = 0;
+bool          (*g_pfNetTpaReceive)(void *, unsigned int) = 0;
+
+static void vNetFlush()
+{
+    unsigned int uiSize = g_uiNetQueued;
+
+    if (uiSize)
+    {
+        g_uiNetQueued = 0;
+        g_pfNetTransmit(g_pucNetQueue, uiSize);
+    }
+}
+
+static void vCopy(unsigned char *_pucDestination, const unsigned char *_pucSource, unsigned int _uiSize);
+
+static void vNetQueue(const void *_pvSource, unsigned int _uiSize)
+{
+    if (g_uiNetQueued + _uiSize > NET_QUEUE_SIZE)
+    {
+        vNetFlush();
+        if (_uiSize > NET_QUEUE_SIZE)
+        {
+            g_pfNetTransmit(_pvSource, _uiSize);
+            return;
+        }
+    }
+    vCopy(g_pucNetQueue + g_uiNetQueued, (const unsigned char *) _pvSource, _uiSize);
+    g_uiNetQueued += _uiSize;
+}
+
+static bool bNetReceive(void *_pvDestination, unsigned int _uiSize)
+{
+    vNetFlush();
+    return g_pfNetReceive(_pvDestination, _uiSize);
+}
+
+static void vNetTpaTransmit(const void *_pvSource, unsigned int _uiSize)
+{
+    vNetFlush();
+    g_pfNetTpaTransmit(_pvSource, _uiSize);
+}
+
+static bool bNetTpaReceive(void *_pvDestination, unsigned int _uiSize)
+{
+    vNetFlush();
+    return g_pfNetTpaReceive(_pvDestination, _uiSize);
+}
+
 // Routines of the link for the function being handled. Serial link: variables of serialseg.asm and segment of
-// page 0.
+// page 0. Network link: the queue (vNetQueue) in front of the entries of the network stub.
 static void vLinkPrepare()
 {
     unsigned int  uiGetP2 = *((unsigned int *) (g_pucStub + STUB_GET_P2 + 1));
@@ -311,6 +376,15 @@ static void vLinkPrepare()
     {
         for (ucIndex = 0; ucIndex < LINK_ROUTINES; ucIndex++)
             vSetLink(ucIndex, (unsigned int) g_pucStub + STUB_TRANSMIT + 3 * ucIndex);
+        g_pfNetTransmit = (void (*)(const void *, unsigned int)) (g_pucStub + STUB_TRANSMIT);
+        g_pfNetReceive = (bool (*)(void *, unsigned int)) (g_pucStub + STUB_TRANSMIT + 3);
+        g_pfNetTpaTransmit = (void (*)(const void *, unsigned int)) (g_pucStub + STUB_TRANSMIT + 6);
+        g_pfNetTpaReceive = (bool (*)(void *, unsigned int)) (g_pucStub + STUB_TRANSMIT + 9);
+        g_uiNetQueued = 0;
+        vSetLink(0, (unsigned int) vNetQueue);
+        vSetLink(1, (unsigned int) bNetReceive);
+        vSetLink(2, (unsigned int) vNetTpaTransmit);
+        vSetLink(3, (unsigned int) bNetTpaReceive);
         return;
     }
     vSetLink(0, (unsigned int) vSerialTransmit);
@@ -2089,6 +2163,8 @@ __endasm;
     g_oCommonHeader.m_ucFunction = C;
     g_pHandler = pEntry->handler;
     vCallHandler();
+    if (!g_bSerial)
+        vNetFlush();                        // request without answer
     g_ucPreviousErrorCode = A;
 
 __asm
