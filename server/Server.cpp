@@ -882,9 +882,11 @@ Task Server::oParser()
             {
                 /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
                 QByteArray	oInfoData;
+                // Network link: no CRC, TCP already checks the data (a CRC costs about 10 ms of Z80 time for 512 bytes)
+                bool		bNetwork = (m_eInterface == eInterfaceNetwork);
                 quint8		W_FLAGS =
-                    (m_bRxCRC     ? FLAG_RX_CRC : 0)         |
-                    (m_bTxCRC     ? FLAG_TX_CRC : 0)         |
+                    ((m_bRxCRC && !bNetwork) ? FLAG_RX_CRC : 0)         |
+                    ((m_bTxCRC && !bNetwork) ? FLAG_TX_CRC : 0)         |
                     (m_bTimeout   ? FLAG_TIMEOUT : 0)      |
                     (m_bAutoRetry ? FLAG_AUTO_RETRY : 0) |
                     (m_bSlowTx    ? FLAG_SLOW_TX : 0)    |
@@ -1259,9 +1261,13 @@ void Server::onDeviceConnected()
 
     // Unlock: the opening of the port may disturb the line, the MSX may then wait for the data of an answer that is
     // never sent (no time-out in the data of an answer). FFH bytes complete such a reception (its CRC fails, or FFH =
-    // error code); they are never taken as the start of an answer (sync byte F0H).
-    QByteArray acUnlock(1024, (char) 0xFF);
-    m_poInterface->vWrite(acUnlock);
+    // error code); they are never taken as the start of an answer (sync byte F0H). Not on the network link: a new
+    // connection, nothing lost on it.
+    if(m_eInterface != eInterfaceNetwork)
+    {
+        QByteArray acUnlock(1024, (char) 0xFF);
+        m_poInterface->vWrite(acUnlock);
+    }
 }
 
 /*
@@ -1387,6 +1393,11 @@ void Server::onUnlockTimer()
  */
 void Server::vTransmitData(const QByteArray &_roData, int _iDelay)
 {
+    // FFH bytes before the F0H sync: time for the MSX to get ready to receive on the serial links. Not on the network
+    // link: the TCP/IP implementation keeps the data until the MSX reads them.
+    if(m_eInterface == eInterfaceNetwork)
+        _iDelay = 0;
+
     /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
     QByteArray	acDataToTransmit = QByteArray(_iDelay, (char) 0xFF) + QByteArray(1, (char) 0xF0) + _roData;
     /*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
