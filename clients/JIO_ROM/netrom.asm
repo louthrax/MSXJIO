@@ -25,6 +25,8 @@ DROP_SIZE	equ	NET_BUF_SIZE - NET_QUEUE
 B_PARAMS	equ	NET_QUEUE
 NET_BOUNCE	equ	1			; data of pages 0 and 1 copied through NetBuf (NetBlock)
 NET_STACK_SIZE	equ	160			; CALLF and the implementation
+; NET_DIRECT (assembler option, netrom_direct.bin of 0_Build.sh): direct access to the W5100 of the DenYoNet
+; (netdirect.asm) when NetDirect is set, by the loader of the DenYoNet flash (DENYJIOD.ROM)
 
 ; ------------------------------------------------------------------------------
 ; Entries (jumps put in the ROM by the boot) and fields set by JIO-ROM.COM (offsets: NETROM_* of ramrom_boot.asm)
@@ -41,6 +43,7 @@ NetIP:		defs	4,0			; +17: IP address of the server
 NetPort:	defw	0			; +21: its TCP port (big endian)
 		jp	NetExtbio		; +23: EXTBIO hook (set by the boot once the network code is below HIMEM)
 NetOldHook:	defs	5,0C9h			; +26: previous EXTBIO hook
+NetDirect:	defb	0			; +31: 1: direct access (NET_DIRECT only: DenYoNet in a primary slot not expanded)
 
 KernelTx:	ld	d,b			; (RFS_TX: BC not 0)
 		ld	e,c
@@ -171,6 +174,11 @@ NetBlock:	ld	bc,(NetLeft)
 		ld	a,h
 		cp	80h
 		ret	nc			; pages 2 and 3: given as is (NC)
+IFDEF NET_DIRECT
+		ld	a,(NetDirect)
+		or	a
+		ret	nz			; direct access: any page (NC)
+ENDIF
 		ld	de,NET_BUF_SIZE
 		call	MinBC
 		ld	hl,NetBuf
@@ -187,6 +195,9 @@ MACRO NET_BUF_HL off
 ENDM
 
 INCLUDE "../../common/unapi_tcp.asm"
+IFDEF NET_DIRECT
+INCLUDE "netdirect.asm"
+ENDIF
 
 ; ------------------------------------------------------------------------------
 ; The parts of a request (header, parameters) are queued at the start of NetBuf and sent at once before the receive

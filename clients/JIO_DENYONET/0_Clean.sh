@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# DENYJIO.ROM and intermediate files
+# Outputs (0_Builds) and intermediate files (0_Temp)
 
 cd "$(dirname "$0")"
 

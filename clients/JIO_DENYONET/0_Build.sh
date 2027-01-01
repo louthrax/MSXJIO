@@ -1,40 +1,64 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# DENYJIO.ROM: flash image of the DenYoNet cartridge that boots MSX-DOS 2 from the JIO server through the network,
-# without floppy disk (jiodeny.asm). 48 KB, 3 blocks of 16 KB (page 1 of the flash segments 0 to 2):
-#   0: DenYoNet BIOS (DenYoNet project, built with EXTENSION: below 6000H), then the extension jiodeny.asm at 6000H
-#      (INIT, H_STKE hook, loader.asm)
+# DenYoNet cartridge (Sunrise, W5100 Ethernet chip): its TCP/IP UNAPI BIOS and flash loader (Konamiman's, fixed and
+# faster: denyonet/, see README.md), and the flash images that boot MSX-DOS 2 from the JIO server through the network,
+# without floppy disk (jiodeny.asm).
+# DENYJIO.ROM: 48 KB, 3 blocks of 16 KB (page 1 of the flash segments 0 to 2):
+#   0: DenYoNet BIOS (denyonet/denyotcp.asm, built with EXTENSION: below 6000H), then the extension jiodeny.asm at
+#      6000H (INIT, H_STKE hook, loader.asm)
 #   1, 2: the JIO MSX-DOS 2 ROM run in RAM (clients/JIO_MSX-DOS, target dos2ram) and its kernel
 # The network code and the symbols of the ROM are those of JIO-ROM.COM (clients/JIO_ROM, built first).
-# Usage: 0_Build.sh [--server <a.b.c.d>[:<port>]] [--bios <DenYoNet BIOS>]
-#   --server   JIO server (default 192.168.1.10:1985), built in the flash image (changed when flashing by the /server:
-#              option of DENYOROM: FLASHJIO <a.b.c.d>[:<port>])
-#   --bios     default: ../../../DenYoNet/0_Builds/DENYTCP.ROM
-# 0_Builds: DENYJIO.ROM, DENYOROM.COM (flash loader), FLASHJIO.BAT (FLASHJIO [<server> [<slot>]]: boot with ESC held first).
+# DENYJIOD.ROM: the same with the direct access to the W5100 (netdirect.asm of clients/JIO_ROM, TCP state, send and
+#   receive without the UNAPI: faster, about 25 %), only for a DenYoNet in a primary slot not expanded (else through the
+#   UNAPI as DENYJIO.ROM), TPA 512 bytes smaller.
+# Usage: 0_Build.sh [--server <a.b.c.d>[:<port>]]
+#   --server   JIO server (default 192.168.1.10:1985), built in the flash images (changed when flashing by the
+#              /server: option of DENYOROM: FLASHJIO <a.b.c.d>[:<port>])
+# Needs sjasmplus (DenYoNet BIOS, DENYOROM) and z88dk-z80asm (JIO).
+# 0_Builds: DENYJIO.ROM, DENYJIOD.ROM, FLASHJIO.BAT and FLASHJID.BAT (FLASHJIx [<server> [<slot>]]), DENYTCP.ROM (BIOS
+#   alone) and FLASHDNY.BAT (FLASHDNY <slot>), DENYOROM.COM (flash loader), DENYINIT.COM. Flashing: boot with ESC held
+#   first (README.md).
 # 0_Temp: intermediate files, and DENYTEST.ROM: test image for openMSX (ASCII16 mapper in slot 1, test BIOS
 # teststub.asm, UNAPI implementation faked by a Tcl script)
 
 cd "$(dirname "$0")"
 
 SERVER=192.168.1.10:1985
-BIOS=../../../DenYoNet/0_Builds/DENYTCP.ROM
 while [ $# -gt 0 ]; do
     case "$1" in
         --server) SERVER=$2; shift 2 ;;
-        --bios)   BIOS=$2; shift 2 ;;
-        *)        echo "Usage: $0 [--server <a.b.c.d>[:<port>]] [--bios <DenYoNet BIOS>]" >&2; exit 2 ;;
+        *)        echo "Usage: $0 [--server <a.b.c.d>[:<port>]]" >&2; exit 2 ;;
     esac
 done
-[ -f "$BIOS" ] || { echo "$BIOS not found: build the DenYoNet project first" >&2; exit 1; }
 
 OBJ=0_Temp
 rm -rf "$OBJ" ./0_Builds
 mkdir -p "$OBJ" ./0_Builds
 
+# DenYoNet BIOS and flash loader (sjasmplus). First, the sources without the changes must give back the files of
+# Konamiman (denyonet/original/).
+asm() { # asm <source> <output> [defines...]
+    local SRC=$1 OUT=$2; shift 2
+    sjasmplus --nologo --msg=war "$@" --raw="$OUT" --lst="${OUT%.*}.lst" "denyonet/$SRC"
+}
+asm denyotcp.asm "$OBJ/original.rom" -DORIGINAL=1
+cmp "$OBJ/original.rom" denyonet/original/denyotcp.rom
+asm denyotcp.asm "$OBJ/original2.rom" -DORIGINAL=1 -DNO_INIT_BOOT=1
+cmp "$OBJ/original2.rom" denyonet/original/denytcp2.rom
+asm denyorom.asm "$OBJ/original.com" -DORIGINAL=1
+cmp "$OBJ/original.com" denyonet/original/denyorom.com
+echo "DenYoNet sources without the changes: same files as denyonet/original/"
+asm denyotcp.asm "$OBJ/DENYTCP.ROM"
+asm denyorom.asm "$OBJ/DENYOROM.COM"
+cp "$OBJ/DENYTCP.ROM" "$OBJ/DENYOROM.COM" ./0_Builds/
+cp denyonet/original/denyinit.com ./0_Builds/DENYINIT.COM
+printf 'DENYOROM DENYTCP.ROM %%1\r\n' > ./0_Builds/FLASHDNY.BAT
+BIOS="$OBJ/DENYTCP.ROM"
+
 # JIO-ROM.COM built: ROM run in RAM, network code, symbols of the ROM
 ../JIO_ROM/0_Build.sh > /dev/null
-cp ../JIO_ROM/0_Temp/netrom.bin ../JIO_ROM/0_Temp/netrom.reloc ../JIO_ROM/0_Temp/romsyms.inc "$OBJ"/
+cp ../JIO_ROM/0_Temp/netrom{,_direct}.{bin,reloc} ../JIO_ROM/0_Temp/romsyms.inc "$OBJ"/
 
 # server
 python3 - "$SERVER" > "$OBJ/server.inc" <<'PYEOF'
@@ -53,6 +77,14 @@ PYEOF
 image() { # output, BIOS, assembler options
     local OUT=$1 B=$2; shift 2
     z88dk-z80asm -b -m "$@" -O"$OBJ" -o=loader.bin loader.asm
+    # boot code (copied to BOOT_ADR by StartBoot) below the loader
+    sym() { grep -E "^$1 " "$OBJ/loader.map" | sed -E 's/.*= \$([0-9A-Fa-f]+).*/\1/'; }
+    END=$(( 0xC400 + 0x$(sym BootCodeEnd) - 0x$(sym BootCode) )); LDR=$(( 0x$(sym LOADER_ADR) ))
+    if [ $END -gt $LDR ] || [ $((0x$(sym LOADER_ADR))) -ne $((0x$(grep -E '^LOADER_ADR' jiodeny.asm | awk '{print $3}' | tr -d h))) ]; then
+        printf 'boot code up to %04X, LOADER_ADR %04X (loader.asm, jiodeny.asm)\n' $END $LDR >&2
+        exit 1
+    fi
+    printf 'loader: %04X-%04X (boot code up to %04X)\n' $LDR $(( 0x$(sym LoaderEnd) )) $END
     z88dk-z80asm -b -m "$@" -O"$OBJ" -o=jiodeny.bin jiodeny.asm
     python3 - "$B" "$OBJ/jiodeny.bin" ../JIO_MSX-DOS/0_Temp/jio_dos2_ram.rom "$OUT" <<'PYEOF'
 import sys
@@ -68,12 +100,15 @@ PYEOF
 }
 
 image ./0_Builds/DENYJIO.ROM "$BIOS"
+image ./0_Builds/DENYJIOD.ROM "$BIOS" -DNET_DIRECT	# direct access to the W5100 (DenYoNet in a primary slot)
 z88dk-z80asm -b -O"$OBJ" -o=teststub.bin teststub.asm
 image "$OBJ/DENYTEST.ROM" "$OBJ/teststub.bin" -DTEST
 python3 -c "import sys; d=open(sys.argv[1],'rb').read(); open(sys.argv[1],'wb').write(d.ljust(0x10000,b'\xff'))" "$OBJ/DENYTEST.ROM"
 
-cp "$(dirname "$BIOS")/DENYOROM.COM" ./0_Builds/
 printf 'DENYOROM DENYJIO.ROM %%2 /server:%%1\r\n' > ./0_Builds/FLASHJIO.BAT
-python3 -c "import sys; d=open(sys.argv[1],'rb').read(); sys.exit(0 if d.count(b'JIOSRV') == 1 else 'JIOSRV mark: %d' % d.count(b'JIOSRV'))" ./0_Builds/DENYJIO.ROM
+printf 'DENYOROM DENYJIOD.ROM %%2 /server:%%1\r\n' > ./0_Builds/FLASHJID.BAT
+for R in DENYJIO DENYJIOD; do
+    python3 -c "import sys; d=open(sys.argv[1],'rb').read(); sys.exit(0 if d.count(b'JIOSRV') == 1 else 'JIOSRV mark: %d' % d.count(b'JIOSRV'))" ./0_Builds/$R.ROM
+done
 echo "Server: $(awk '/SERVER_IP/ {printf "%s.", $3} /SERVER_PORT/ {printf ":%s", $3}' "$OBJ/server.inc" | sed 's/\.:/:/')"
 ls -l ./0_Builds

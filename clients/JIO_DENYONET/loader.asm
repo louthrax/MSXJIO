@@ -17,7 +17,8 @@ HOKVLD_N	equ	0FB20h		; bit 0: EXTBIO hook set
 EXTBIO_		equ	0FFCAh
 ARG_		equ	0F847h
 
-LOADER_ADR	equ	0D000h		; this loader (page 3): above the boot code (BOOT_ADR), below HIMEM (checked)
+LOADER_ADR	equ	0CE20h		; this loader (page 3): just above the boot code (BOOT_ADR, checked by 0_Build.sh),
+					; below HIMEM (checked by jiodeny.asm): as low as possible (HIMEM of the disk ROMs)
 FLASH_PORT	equ	28h		; DenYoNet: bits 0-3 = 32 KB flash segment at 0000H-7FFFH (block of 16 KB in page 1),
 					; bits 4-5: W5100 RAM segments (kept)
 ROM_BLOCK	equ	1		; blocks of the flash: ROM (page 1), kernel
@@ -159,10 +160,29 @@ NetFind:	ld	a,(HOKVLD_N)
 		call	PrintString
 		pop	af
 		call	PrintSlot
+IFDEF NET_DIRECT
+		call	NetIsDenyo
+ENDIF
 		ld	de,MSG_CRLF
 		call	PrintString
 		or	a
 		ret
+
+IFDEF NET_DIRECT
+; NET_DIRECT (DENYJIOD.ROM): implementation of this DenYoNet (slot of page 1), in a primary slot not expanded: direct access to its W5100 by
+; the network code (NETROM_DIRECT, netdirect.asm), " direct" shown
+NetIsDenyo:	ld	a,1
+		call	PageSlot
+		ld	hl,BootNet-BOOT_ADR+BootCode+NETROM_SLOT
+		cp	(hl)
+		ret	nz			; another one (GR8NET...)
+		bit	7,a
+		ret	nz
+		ld	a,1
+		ld	(BootNet-BOOT_ADR+BootCode+NETROM_DIRECT),a
+		ld	de,MSG_DIRECT
+		jp	PrintString
+ENDIF
 
 TcpIpName:	defb	"TCP/IP",0
 
@@ -265,6 +285,7 @@ INCLUDE "../../common/ramrom_boot.asm"
 MSG_NOUNAPI:	defb	"No TCP/IP UNAPI in ROM",13,10,"$"
 MSG_NET:	defb	"TCP/IP UNAPI: slot $"
 MSG_SERVER:	defb	"Server: $"
+MSG_DIRECT:	defb	" direct$"
 MSG_RAM:	defb	"RAM of pages 2-3: $"
 MSG_MAPSIZE:	defb	13,10,"Mapper: $"
 MSG_SEGMENTS:	defb	" segments",13,10,"$"
@@ -274,4 +295,4 @@ MSG_START:	defb	"Starting MSX-DOS 2...",13,10,"$"
 MSG_CRLF:	defb	13,10,"$"
 
 LoaderEnd:
-Buffer		equ	LoaderEnd	; 256 bytes (MapperSegments), not in the flash
+Buffer		equ	BOOT_ADR	; 256 bytes (MapperSegments): where the boot code goes, not there yet

@@ -1,6 +1,6 @@
 ; ------------------------------------------------------------------------------
 ; jiodeny.asm
-; JIO boot of the DenYoNet flash: extension of the DenYoNet BIOS (DenYoNet project, option EXTENSION), at EXT_ADR
+; JIO boot of the DenYoNet flash: extension of the DenYoNet BIOS (denyonet/denyotcp.asm, option EXTENSION), at EXT_ADR
 ; (6000H) of the first block of the flash, after the BIOS. Blocks 1 and 2 of the flash: the JIO MSX-DOS 2 ROM run in
 ; RAM and its kernel (0_Build.sh).
 ; INIT (called by the BIOS at boot, A = slot of the DenYoNet): hook H_STKE set, called by the BIOS once all the ROMs
@@ -15,8 +15,7 @@ HIMEM_		equ	0FC4Ah
 H_STKE_		equ	0FEDAh
 
 EXT_ADR		equ	6000h
-LOADER_ADR	equ	0D000h		; loader.asm
-BUFFER_SIZE	equ	256		; after it: Buffer of ramrom_boot.asm
+LOADER_ADR	equ	0CE20h		; loader.asm (same value)
 STACK_SIZE	equ	256		; stack used by the loader (UNAPI implementation included)
 
 		org	EXT_ADR
@@ -48,7 +47,7 @@ StkeEntry:	ld	a,0C9h
 		call	SNSMAT_
 		and	80h
 		ret	z
-		ld	de,LoaderEnd-LoaderImage+LOADER_ADR+BUFFER_SIZE
+		ld	de,LoaderEnd-LoaderImage+LOADER_ADR
 		ld	hl,(HIMEM_)
 		or	a
 		sbc	hl,de
