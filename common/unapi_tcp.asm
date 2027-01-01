@@ -29,7 +29,8 @@ TCPIP_WAIT	equ	29
 ERR_BUFFER	equ	13
 ST_ESTABLISHED	equ	4
 
-NET_TX_BLOCK	equ	2048			; block given to TCPIP_TCP_SEND (2 KB: GR8NET output buffer)
+NET_TX_BLOCK	equ	2048			; block given to TCPIP_TCP_SEND (2 KB: GR8NET output buffer), at most
+TX_RAISE	equ	16			; blocks accepted at NetTxMax before trying twice as much
 NET_RX_BLOCK	equ	2048
 RX_POLLS	equ	5000			; empty receptions before a time-out
 TX_POLLS	equ	20000			; full output buffer
@@ -236,7 +237,7 @@ NetTx_Loop:	ld	hl,(NetLeft)
 		ld	a,h
 		or	l
 		ret	z
-		ld	de,NET_TX_BLOCK
+		ld	de,(NetTxMax)
 		call	NetBlock
 IF NET_BOUNCE
 		jr	nc,NetTx_Block
@@ -250,6 +251,8 @@ IF NET_BOUNCE
 ENDIF
 NetTx_Block:	ld	(NetPtr),hl
 		ld	(NetSize),bc
+		xor	a
+		ld	(NetHalved),a
 		ld	hl,TX_POLLS
 		ld	(NetTime),hl
 NetTx_Send:	ld	de,(NetPtr)
@@ -270,6 +273,8 @@ NetTx_Send:	ld	de,(NetPtr)
 NetTx_Half:	srl	h
 		rr	l
 		ld	(NetSize),hl
+		ld	a,1
+		ld	(NetHalved),a
 		jr	NetTx_Send
 NetTx_Small:	ld	a,b
 		cp	ERR_BUFFER
@@ -283,10 +288,40 @@ NetTx_Small:	ld	a,b
 		jr	nz,NetTx_Send
 		ret
 
+; Size of the blocks (NetTxMax): a block accepted once halved gives the new size (256 bytes at least), one refused
+; call then instead of one per block (DenYoNet: 1 KB output buffer). After TX_RAISE blocks accepted at that size,
+; twice as much is tried (output buffer momentarily full, GR8NET). NET_TX_BLOCK again for each connection.
 NetTx_Sent:	NET_UNBLOCK
-		ld	bc,(NetSize)
+		ld	hl,(NetSize)
+		ld	a,(NetHalved)
+		or	a
+		jr	z,NetTx_Full
+		ld	a,h
+		or	a
+		jr	z,NetTx_Adv		; under 256 bytes: size kept
+		ld	(NetTxMax),hl
+		xor	a
+		ld	(NetTxOk),a
+		jr	NetTx_Adv
+NetTx_Full:	ld	de,(NetTxMax)
+		or	a
+		sbc	hl,de
+		jr	nz,NetTx_Adv		; smaller block (end of the data or of a page): not counted
+		ld	hl,NET_TX_BLOCK
+		sbc	hl,de
+		jr	z,NetTx_Adv		; NET_TX_BLOCK already
+		ld	hl,NetTxOk
+		inc	(hl)
+		ld	a,(hl)
+		cp	TX_RAISE
+		jr	c,NetTx_Adv
+		ld	(hl),0
+		ex	de,hl
+		add	hl,hl
+		ld	(NetTxMax),hl
+NetTx_Adv:	ld	bc,(NetSize)
 		call	NetAdvance
-		jr	NetTx_Loop
+		jp	NetTx_Loop
 
 ; ------------------------------------------------------------------------------
 ; TCP connection to NetIP:NetPort (previous connection aborted). A = 1 connected.
@@ -298,7 +333,9 @@ NetOpen:	ld	a,(NetConn)
 		call	UnapiConn
 		xor	a
 		ld	(NetConn),a
-NetOpen_New:	NET_BUF_HL B_PARAMS		; parameters block: IP address, ports (little endian), timeout, flags
+NetOpen_New:	ld	hl,NET_TX_BLOCK		; size of the transmitted blocks found again (NetTx_Sent)
+		ld	(NetTxMax),hl
+		NET_BUF_HL B_PARAMS		; parameters block: IP address, ports (little endian), timeout, flags
 		ex	de,hl
 		ld	hl,NetIP
 		ld	bc,4
@@ -356,3 +393,6 @@ NetSize:	defw	0
 NetTime:	defw	0
 NetSync:	defb	0
 NetWin:		defw	0			; bytes read since the last window update byte
+NetTxMax:	defw	NET_TX_BLOCK		; size of the transmitted blocks (NetTx_Sent)
+NetTxOk:	defb	0			; blocks accepted at that size
+NetHalved:	defb	0			; block being transmitted halved
