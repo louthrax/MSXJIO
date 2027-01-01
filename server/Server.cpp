@@ -1452,6 +1452,7 @@ void Server::vSetDrivePath(int _iDrive, const QString &_szPath)
 {
     QString szPath = szNFSPathFromURL(_szPath);
 
+    if(!szPath.isEmpty()) szPath = QDir::cleanPath(szPath);        // no final '/' (paths of the files: root + "/" + name)
     if(szPath == m_szBDOSRootDir[_iDrive]) return;
     m_szBDOSRootDir[_iDrive] = szPath;
     m_apoDriveCheck[_iDrive].reset();      // result of the previous path
