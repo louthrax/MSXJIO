@@ -342,10 +342,11 @@ int main(int argc, char *argv[])
     QCommandLineOption oQuietOption({"q", "quiet"}, "No log on the console.");
     QCommandLineOption oBriefOption("brief", "No details of the BDOS functions in the log.");
     QCommandLineOption oNoColorOption("no-color", "No colours on the console.");
+    QCommandLineOption oColorOption("color", "Colours on the console even when it is not a terminal (output redirected to a file, read with tail -f or less -R).");
 
     oParser.addOptions({ oImageOption, oDriveOption, oBootOption, oBinOption, oReadOnlyOption, oNoRxCRCOption, oNoTxCRCOption, oNoAutoRetryOption,
                          oTimeoutOption, oSlowTxOption, oPortOption, oBluetoothOption, oNetworkOption, oListOption, oScanOption,
-                         oLogOption, oQuietOption, oBriefOption, oNoColorOption });
+                         oLogOption, oQuietOption, oBriefOption, oNoColorOption, oColorOption });
     oParser.process(oApplication);
 
     if(oParser.isSet(oListOption))
@@ -469,7 +470,7 @@ int main(int argc, char *argv[])
 
     // log
     goLogger.m_bConsole = !oParser.isSet(oQuietOption);
-    goLogger.m_bColors = !oParser.isSet(oNoColorOption) && isatty(fileno(stdout));
+    goLogger.m_bColors = !oParser.isSet(oNoColorOption) && (oParser.isSet(oColorOption) || isatty(fileno(stdout)));
 #ifdef Q_OS_WIN
     goLogger.m_bColors = bInitConsole() && goLogger.m_bColors;
 #endif

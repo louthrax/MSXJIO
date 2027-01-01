@@ -401,6 +401,7 @@ JIOServerCLI --list                                       # serial ports (and th
 | `-b`, `--bluetooth <address>` | Bluetooth device instead of a serial port (`--scan-bluetooth` lists them) |
 | `-l`, `--log <file>` | also write the log to a file (appended) |
 | `-q`, `--quiet`, `--brief`, `--no-color` | no log on the console, no details of the BDOS functions, no colours |
+| `--color` | colours even when the console output is not a terminal (redirected to a file read with `tail -f` or `less -R`) |
 
 ## Building and testing
 
