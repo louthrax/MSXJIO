@@ -15,13 +15,13 @@ def spaces_to_tabs(lines, tabsize=8):
         while i < len(line):
             char = line[i]
             if char == ' ':
-                # Compter le nombre d'espaces consécutifs
+                # Count the consecutive spaces
                 start = i
                 while i < len(line) and line[i] == ' ':
                     i += 1
                 space_count = i - start
 
-                # Ajouter des tabs si possible, puis compléter par des espaces
+                # Add tabs where possible, then fill with spaces
                 while space_count > 0:
                     spaces_to_tab = tabsize - (col % tabsize)
                     if space_count >= spaces_to_tab:
