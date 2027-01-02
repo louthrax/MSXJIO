@@ -14,22 +14,18 @@ mkdir -p "$OBJ" ./0_Builds
 
 ../JIO_MSX-DOS/0_Build.sh dos2ram --no-iar > /dev/null
 
-# network link (U option): network code (relocatable), addresses of the serial routines of the ROM it replaces
-# netrom.bin: through the UNAPI (JIO-ROM.COM, DENYJIO.ROM), netrom_direct.bin: direct access to the W5100 of the
-# DenYoNet (DENYJIOD.ROM of clients/JIO_DENYONET)
-for N in netrom netrom_direct; do
-    OPT=; [ $N = netrom ] || OPT=-DNET_DIRECT
-    z88dk-z80asm -b -m -reloc-info $OPT -O"$OBJ" -o=$N.bin netrom.asm
-    rm -f netrom.o
-    # fields of netrom.asm at the offsets of ramrom_boot.asm (NETROM_*)
-    for V in UnapiSlot:SLOT UnapiAddr:ENTRY NetIP:IP NetPort:PORT NetOldHook:OLDHOOK NetDirect:DIRECT; do
-        ADDR=$(grep -E "^${V%%:*} " "$OBJ/$N.map" | sed -E 's/.*= \$([0-9A-Fa-f]+).*/\1/')
-        WANT=$(grep -E "^NETROM_${V##*:}[[:space:]]" ../../common/ramrom_boot.asm | awk '{print $3}')
-        if [ $((0x$ADDR)) -ne $((WANT)) ]; then
-            echo "netrom.asm: ${V%%:*} at $ADDR, NETROM_${V##*:} is $WANT in ramrom_boot.asm" >&2
-            exit 1
-        fi
-    done
+# network link (U option): network code through the UNAPI (relocatable), addresses of the serial routines of the ROM
+# it replaces
+z88dk-z80asm -b -m -reloc-info -O"$OBJ" -o=netrom.bin netrom.asm
+rm -f netrom.o
+# fields of netrom.asm at the offsets of ramrom_boot.asm (NETROM_*)
+for V in UnapiSlot:SLOT UnapiAddr:ENTRY NetIP:IP NetPort:PORT NetOldHook:OLDHOOK; do
+    ADDR=$(grep -E "^${V%%:*} " "$OBJ/netrom.map" | sed -E 's/.*= \$([0-9A-Fa-f]+).*/\1/')
+    WANT=$(grep -E "^NETROM_${V##*:}[[:space:]]" ../../common/ramrom_boot.asm | awk '{print $3}')
+    if [ $((0x$ADDR)) -ne $((WANT)) ]; then
+        echo "netrom.asm: ${V%%:*} at $ADDR, NETROM_${V##*:} is $WANT in ramrom_boot.asm" >&2
+        exit 1
+    fi
 done
 MAP=../JIO_MSX-DOS/0_Temp/dos2_ram/jio_dos2_ram.map
 for S in J_TXSEG:ROM_J_TXSEG J_RX1:ROM_J_RX1 vJIOTransmit:ROM_TX bJIOReceive:ROM_RX; do

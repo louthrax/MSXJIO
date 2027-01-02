@@ -1,6 +1,6 @@
-The files of this folder (DenYoNet TCP/IP UNAPI BIOS, flash loader and initializer: denyotcp.asm, denyorom.asm and
-original/) come from Konamiman's MSX software repository (https://github.com/Konamiman/MSX, SRC/DENYONET, binaries
-from https://www.konamiman.com/msx/denyonet/). denyotcp.asm and denyorom.asm are changed (see ../README.md). They are
+The files of this folder (DenYoNet TCP/IP UNAPI BIOS: denyotcp.asm; and original/: BIOS, flash loader and
+initializer) come from Konamiman's MSX software repository (https://github.com/Konamiman/MSX, SRC/DENYONET, binaries
+from https://www.konamiman.com/msx/denyonet/). denyotcp.asm is changed (see ../README.md). They are
 under the MIT license of that repository, not under the license of the rest of MSXJIO:
 
 Copyright (c) 2014 Nestor Soriano Vilchez (www.konamiman.com)

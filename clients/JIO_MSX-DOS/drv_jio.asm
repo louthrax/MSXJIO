@@ -31,7 +31,13 @@ W_PORT		equ	$8	; Serial line (found by JioDetect): 0FFh = joystick port 2, 0FEh 
 				; else I/O port (JIO cartridge)
 W_LINE		equ	$9	; Index in JioPorts of the next serial line tried
 W_HOOK		equ	$A	; Hybrid: H_BDOS hook for _FORMAT (24 bytes, see C_RFSINIT in p1_main.asm)
+IFDEF DENYONET
+INCLUDE	"denynet.inc"		; (0_Temp, made by 0_Build.sh)
+W_CODE		equ	$A+24	; DenYoNet: transfer code of the W5100 (denynet.asm, copied and relocated by DRIVES)
+MYSIZE		equ	W_CODE+DN_SIZE
+ELSE
 MYSIZE		equ	$A+24
+ENDIF
 
 SECLEN		equ	512
 PART_BUF	equ	TMPSTK	; Copy of disk info / Master Boot Record
@@ -61,6 +67,9 @@ IFDEF HYBRID
         PUBLIC	W_HOOK
         PUBLIC	W_FLAGS
 ENDIF
+IFDEF DENYONET
+        PUBLIC	W_CODE
+ENDIF
 	PUBLIC	MYSIZE
         PUBLIC	SECLEN
         PUBLIC	BOOTMBR
@@ -81,6 +90,12 @@ INIHRD:		ld	a,$06
                 call	SNSMAT		; Check if CTRL key is pressed
                 and	2
                 jr	z,r101		; z=yes: exit disk init
+IFDEF DENYONET
+                ld	a,7		; [ESC] as well: nothing installed, the MSX boots without this ROM (its flash
+                call	SNSMAT		; can then be erased)
+                and	4
+                jr	z,r101
+ENDIF
                 xor	a
                 ret
 r101:		inc	sp
@@ -124,24 +139,70 @@ ENDIF
         db	"Waiting for server,",13,10
         db	"press [ESC] to cancel",0
 
+IFDEF DENYONET
+        call	GETSLT			; slot of the DenYoNet (this ROM)
+        call	DnInit			; transfer code, W5100, DHCP (denyinit.asm, flash segment 2)
+        ei
+        or	a
+        jp	nz,DRIVES_Exit		; [ESC]
+ELSE
         call	JioDetect		; first serial line (W_PORT)
+ENDIF
 DRIVES_Retry:
         ld	a,7
         call	SNSMAT
         and	4
         jp      z,DRIVES_Exit
 
+IFDEF DENYONET
+        ld	(ix+W_FLAGS),FLAG_TIMEOUT	; no CRC on the TCP link
+ELSE
         ld	(ix+W_FLAGS),FLAG_RX_CRC|FLAG_TX_CRC|FLAG_TIMEOUT
+ENDIF
         ld      (ix+W_COMMAND),COMMAND_DRIVE_INFO
         ld      b,1
         ld	hl,PART_BUF
         di
         call	DoCommand
         jr	nc,DRIVES_Found
+IFDEF DENYONET
+        ld	a,'.'			; no answer yet: one dot per time-out
+        rst	$18
+ELSE
         call	JioDetect		; no answer: next serial line
+ENDIF
         jr	DRIVES_Retry
 
 DRIVES_Found:				; serial line of the server (kept)
+IFDEF DENYONET
+        call	PrintMsg		; server found: its IP address and TCP port
+        db	13,10,"Server ",0
+        push	ix
+        pop	hl
+        ld	de,W_CODE+DN_SRV
+        add	hl,de
+        ld	b,4
+DRIVES_Ip:
+        push	hl
+        ld	l,(hl)
+        ld	h,0
+        call	PrintDec
+        pop	hl
+        inc	hl
+        dec	b
+        jr	z,DRIVES_Port
+        ld	a,'.'
+        rst	$18
+        jr	DRIVES_Ip
+DRIVES_Port:
+        ld	a,':'
+        rst	$18
+        ld	a,(hl)
+        inc	hl
+        ld	l,(hl)
+        ld	h,a
+        call	PrintDec
+ELSE
         ld	a,(ix+W_PORT)
         inc	a
         jr	z,DRIVES_Info		; joystick port 2
@@ -157,6 +218,7 @@ DRIVES_Cart:
         call	PrintHex
         ld	a,'H'
         rst	$18
+ENDIF
 DRIVES_Info:
         ld	hl,PART_BUF
 
@@ -443,6 +505,7 @@ nokey:		or	$ff
 
         ENDIF ; BOOTCHOICE
 
+IFNDEF DENYONET
 ; ------------------------------------------------------------------------------
 ; Next serial line of JioPorts (W_LINE, the lines are tried in turn until the server answers): a joystick port
 ; (0FFh = port 2, 0FEh = port 1), or the I/O port of a JIO cartridge if the cartridge is found there (detection
@@ -528,10 +591,43 @@ GetPort:	push	hl
 		pop	de
 		pop	hl
 		ret
+ENDIF
 
 ; ------------------------------------------------------------------------------
 ; *** Print subroutines ***
 ; ------------------------------------------------------------------------------
+IFDEF DENYONET
+; HL in decimal (no leading zero). BC kept.
+PrintDec:	push	bc
+		ld	c,0			; C: a digit printed
+		ld	de,-10000
+		call	PrintDecD
+		ld	de,-1000
+		call	PrintDecD
+		ld	de,-100
+		call	PrintDecD
+		ld	de,-10
+		call	PrintDecD
+		ld	a,l
+		add	a,'0'
+		rst	$18
+		pop	bc
+		ret
+PrintDecD:	ld	a,'0'-1
+PrintDecD_L:	inc	a
+		add	hl,de
+		jr	c,PrintDecD_L
+		sbc	hl,de
+		cp	'0'
+		jr	nz,PrintDecD_P
+		inc	c
+		dec	c
+		ret	z			; leading zero
+PrintDecD_P:	ld	c,1
+		rst	$18
+		ret
+ENDIF
+
 PrintMsg:	ex      (sp),hl
                 call    PrintString
                 ex      (sp),hl
@@ -564,7 +660,11 @@ IFDEF DRV_SYS
         EXTERN	GETWRK		; Get address of disk driver's work area
 
 
+IFDEF DENYONET
+INCLUDE	"drv_jio_deny_c.asm"		; no CRC
+ELSE
 INCLUDE	"drv_jio_c.asm"
+ENDIF
 INCLUDE	"crt.asm"
 
 
@@ -819,6 +919,66 @@ DoCommand:
         scf
         ret
 
+IFDEF DENYONET
+;********************************************************************************************************************************
+; DenYoNet: data exchanged with the server through the TCP connection of the W5100 (denynet.asm, in the work area)
+; vJIOTransmit: DE = data, BC = size
+; bJIOReceive:  DE = buffer, BC = size; A = 1 received, 0 time-out
+;********************************************************************************************************************************
+vJIOTransmit:	ld	a,DN_DTX
+		jr	DnCall
+bJIOReceive:	ld	a,DN_DRX
+DnCall:		push	ix
+		push	de
+		push	bc
+		push	af
+		call	GETWRK			; HL = work area
+		pop	af
+		ld	de,W_CODE
+		add	hl,de
+		ld	e,a
+		ld	d,0
+		add	hl,de
+		pop	bc
+		pop	de
+		pop	ix
+		jp	(hl)
+
+; Transfer code of the W5100 (denynet.asm, in flash segment 2) copied to the work area and relocated there, W5100
+; initialization and DHCP: denyinit.asm at 4000H of flash segment 2. A = slot of the DenYoNet (this ROM). Output: A = 0
+; done, 1 [ESC]. Called through a routine on the stack (page 3): page 1 changes to segment 2 and back. The routine is
+; followed there by the configuration given to denyinit.asm: MAC address and JIO server of the fixed area of the flash
+; (DN_CONF, block 0, written by DENYFLSH when flashing and by 0_Build.sh), then the slot.
+DN_CONF		equ	7FECh			; "JIOC", MAC (6), server IP (4), TCP port (2, big endian), 4 free
+DnInit:		ld	hl,-(DnInitEnd-DnInitStk+13)
+		add	hl,sp
+		ld	sp,hl
+		push	hl
+		ex	de,hl
+		ld	hl,DnInitStk
+		ld	bc,DnInitEnd-DnInitStk
+		ldir
+		ld	hl,DN_CONF+4
+		ld	c,12
+		ldir
+		ld	(de),a
+		ret				; to the routine on the stack, which returns to the caller
+
+DnInitStk:	ld	hl,DnInitEnd-DnInitStk
+		add	hl,sp			; HL = configuration (after this routine)
+		ld	a,2
+		out	(28h),a			; flash segment 2 in page 1
+		call	4000h
+		ld	b,a
+		ld	a,10h
+		out	(28h),a			; back to segment 0 (this code), W5100 buffers in page 2 (registers hidden)
+		ld	a,b
+		ld	hl,DnInitEnd-DnInitStk+13
+		add	hl,sp
+		ld	sp,hl			; routine and configuration removed from the stack
+		ret
+DnInitEnd:
+ELSE
 ;********************************************************************************************************************************
 ; IN:  HL = DATA
 ;      BC = LENGTH
@@ -1224,6 +1384,7 @@ ENDIF
         pop     af
         ex      af,af'
         ret
+ENDIF ; DENYONET
 
 ; ------------------------------------------
 ; GETDPB - Set DPB using sector 0 / bootsector of partition
@@ -1328,7 +1489,7 @@ r608:		inc	hl
                 ret
         ENDIF
 
-IF !(CXDOS1 || CXDOS2)
+IF !(CXDOS1 || CXDOS2 || DENYONET)
         SECTION	DRV_CRCTAB
 
         ORG	$7E00	; align to 256-byte page boundary

@@ -19,9 +19,6 @@ NO_EXTBIO:	equ	0
 ;            (DHCP) are set up by the first search of the TCP/IP implementation through EXTBIO, after a wait for the
 ;            DHCP (10 seconds at most): a DenYoNet initialized at boot hangs the start of MSX-DOS while the DHCP runs
 ;            from the timer interrupt.
-;EXTENSION:  with LAZY_INIT, the INIT of an extension put after the BIOS in the flash is called at boot (after the
-;            EXTBIO hook): "EX" at EXT_ADR (6000h), INIT at EXT_ADR+2 called with A = slot of the DenYoNet. The BIOS
-;            ends below EXT_ADR (checked). JIO MSX-DOS 2 ROM booting from the network: ../jiodeny.asm.
 ;FIX_WAIT:   TCPIP_WAIT wrote PREV_TIMER (9017h, W5100 RAM) without the W5100 in page 2: 2 bytes of the caller's
 ;            page 2 got the system timer. It now waits for the next tick of the system timer, without variable.
 ;FAST_SLOT:  page 2 switched between the W5100 and the caller's RAM (each function, and every 512 bytes of data
@@ -35,7 +32,6 @@ NO_EXTBIO:	equ	0
 	ifndef	NO_INIT_BOOT
 	define	NO_INIT_BOOT 0
 	endif
-EXT_ADR:	equ	6000h
 	if	ORIGINAL
 LAZY_INIT:	equ	0
 FIX_WAIT:	equ	0
@@ -457,16 +453,7 @@ CONT_INIT:
 	call	INIT_EXTBIO
 	call	GET_HWFLAG
 	ld	(hl),0
-
-	;--- Extension after the BIOS in the flash: its INIT called with A = slot
-
-	ld	hl,(EXT_ADR)
-	ld	de,"X"*256+"E"
-	or	a
-	sbc	hl,de
-	ret	nz
-	call	GETSLTP1
-	jp	EXT_ADR+2
+	ret
 
 	;--- Full initialization (DENYINIT.COM, CALL DENYOINIT)
 
@@ -6602,10 +6589,6 @@ NOINITMSG:
 	endif
 
 	;ds      08000h-$,#FF     ;Padding to make a 16K ROM
-
-	if	LAZY_INIT
-	assert	$ <= EXT_ADR	;room for the extension (EXTENSION)
-	endif
 
 	end
 

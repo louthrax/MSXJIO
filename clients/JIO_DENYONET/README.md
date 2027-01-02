@@ -2,31 +2,34 @@
 
 Everything for the DenYoNet Ethernet cartridge (Sunrise, W5100 chip, TCP/IP in hardware):
 
-- flash images that boot MSX-DOS 2 from the JIO server through the network, without floppy disk;
-- its TCP/IP UNAPI BIOS and flash loader, version 0.6 and 1.1 by Konamiman, fixed and faster (`denyonet/`, MIT
-  license: `denyonet/LICENSE.txt`).
+- `DENYDOS2.ROM`, the MSX-DOS 2 ROM of JIO for the DenYoNet: MSX-DOS 2 boots from the JIO server through the
+  network, without floppy disk;
+- `DENYFLSH.COM`, its flash writer (`denyflsh.asm`);
+- its TCP/IP UNAPI BIOS 0.6 by Konamiman, fixed and faster (`denyonet/`, MIT license: `denyonet/LICENSE.txt`; his
+  flash loader DENYOROM 1.1 in `denyonet/original/`).
 
-- [Network boot images](#network-boot-images)
+- [DENYDOS2.ROM](#denydos2rom)
 - [Build](#build)
 - [Flashing the cartridge](#flashing-the-cartridge)
-- [Changes to the DenYoNet BIOS and flash loader](#changes-to-the-denyonet-bios-and-flash-loader)
+- [Changes to the DenYoNet BIOS](#changes-to-the-denyonet-bios)
 
-## Network boot images
+## DENYDOS2.ROM
 
-The 48 KB images hold the DenYoNet BIOS, then the JIO MSX-DOS 2 ROM run in RAM and its kernel (as `JIO-ROM.COM`,
-`clients/JIO_ROM`). At boot, once all the ROMs are initialized, the loader (`jiodeny.asm`, `loader.asm`) starts
-MSX-DOS 2 with drive A: on the JIO server, through the network. Hold J at boot for the normal boot. Needs a memory
-mapper of 128 KB.
+The MSX-DOS 2 ROM of JIO (`clients/JIO_MSX-DOS`, target `dos2deny`), without the DenYoNet BIOS nor UNAPI: the disk
+ROM itself, whose drives are on the JIO server. It resets the W5100, gets its IP address by DHCP (ESC cancels: no JIO
+drive) and drives the W5100 directly, the transfer routines below HIMEM. Blocks: 0 the disk ROM, 1 the kernel (copied
+to RAM), 2 the W5100 initialization and DHCP. Works in any slot, expanded or not. A copy on the JIO drive runs at
+about 61 KB/s (read and write at once, VG-8235). The MAC address and the server are at a fixed place, 7FECH of
+block 0: `"JIOC"`, MAC (6 bytes), server IP (4), TCP port (2, big endian), 4 free bytes.
 
-- `DENYJIO.ROM`: the network link through the TCP/IP UNAPI of the BIOS.
-- `DENYJIOD.ROM`: the TCP state, send and receive functions done directly on the W5100 by JIO
-  (`clients/JIO_ROM/netdirect.asm`), the UNAPI only for the rest (connection, DHCP...). About 25 % faster (copy on an
-  HB-F1XDJ: read 63 -> 77 KB/s, write 48 -> 64 KB/s), TPA 512 bytes smaller. Only with the DenYoNet in a primary slot
-  that is not expanded: else it works through the UNAPI, as `DENYJIO.ROM`. The boot shows "direct" after the slot
-  when it is on.
+ESC held at boot: the ROM installs nothing, the MSX boots without it (from its own disk drive).
 
-The JIO server (192.168.1.10:1985 by default) is set when flashing (`/server:` option of `DENYOROM`), or when
+The JIO server (192.168.1.10:1985 by default) is set when flashing (`/server:` option of `DENYFLSH`), or when
 building (`0_Build.sh --server <a.b.c.d>[:<port>]`).
+
+Real W5100, not emulated by openMSX: socket buffers of 2 KB (RMSR = TMSR = 55H, as the original BIOS: 8 KB for the
+socket 0 made it drop full size frames, 4 KB did not work either); `Sn_TX_WR` read back before the `SEND` is not the
+value written (kept in RAM); state `SOCK_ARP` (11H) while connecting.
 
 ## Build
 
@@ -34,31 +37,37 @@ building (`0_Build.sh --server <a.b.c.d>[:<port>]`).
 ./0_Build.sh [--server <a.b.c.d>[:<port>]]
 ```
 
-Needs `sjasmplus` (https://github.com/z00m128/sjasmplus: DenYoNet BIOS, `DENYOROM`) and `z88dk-z80asm`
-(JIO) in the PATH. It checks first that the DenYoNet sources without the changes give back the files of Konamiman
+Needs `sjasmplus` (https://github.com/z00m128/sjasmplus: DenYoNet BIOS) and `z88dk-z80asm`
+(JIO, `DENYFLSH`) in the PATH. It checks first that the DenYoNet sources without the changes give back the files of Konamiman
 (`denyonet/original/`) byte for byte. Makes in `0_Builds`:
 
 | File | |
 |---|---|
-| `DENYJIO.ROM` | network boot image through the UNAPI |
-| `DENYJIOD.ROM` | network boot image with the direct access to the W5100 |
-| `DENYTCP.ROM` | DenYoNet BIOS alone (no network boot) |
-| `DENYOROM.COM` | flash loader |
-| `DENYINIT.COM` | initializes a DenYoNet left uninitialized (ESC held at boot) |
+| `DENYDOS2.ROM` | MSX-DOS 2 ROM of JIO for the DenYoNet |
+| `DENYTCP.ROM` | DenYoNet BIOS (TCP/IP UNAPI), fixed |
+| `DENYFLSH.COM` | flash writer |
+| `DENYINIT.COM` | initializes a DenYoNet BIOS left uninitialized (ESC held at boot) |
+| `openMSX/DENYDOS2_flash.rom` | `DENYDOS2.ROM` as the whole flash (DenYoNet device of myOpenMSX) |
 
 ## Flashing the cartridge
 
-1. Boot the MSX holding ESC until the DenYoNet message says it is not initialized. An initialized DenYoNet has its
-   timer interrupt hook in the flash ROM that is being erased: the MSX would crash during the flashing.
-2. `DENYOROM DENYJIO.ROM <slot> /server:<a.b.c.d>[:<port>]` (or `DENYJIOD.ROM`), or `DENYOROM DENYTCP.ROM <slot>`
-   for the BIOS alone. `DENYOROM` alone shows its options. The MAC address in the cartridge is kept. Always give the
-   slot: without it, the slot 1 is written, whatever cartridge is there.
-3. Switch the MSX off and on.
+```
+DENYFLSH <file> <slot>[-<subslot>] [/mac:XX-XX-XX-XX-XX-XX] [/server:<a.b.c.d>[:<port>]]
+```
 
-If the new ROM does not work, the same steps with `denyonet/original/denyotcp.rom` put back the original BIOS: ESC at
-boot is checked before anything is changed.
+MSX-DOS 1 or 2. The MAC address and the JIO server are kept from the flash when not given (MAC at the fixed place of
+a JIO ROM, else at 4010H: DenYoNet BIOS). The file is read first (by parts of 1 KB, those of FFH only not kept: 35 KB
+of RAM for `DENYDOS2.ROM`), then the flash ID is checked, the flash erased and written with the interrupts disabled
+and the interrupt hooks off, without MSX-DOS call, and read again to check it. Always give the slot.
 
-## Changes to the DenYoNet BIOS and flash loader
+- From the MSX-DOS 2 booted by `DENYDOS2.ROM` (network): that MSX-DOS is gone once the flash is erased, the MSX
+  restarts on the new ROM at the end. If the flash fails, the MSX stops: flash again after a boot with ESC.
+- From another disk, ESC held from power on (the ROM of the cartridge installs nothing): back to MSX-DOS, then reset
+  the MSX.
+
+`DENYFLSH DENYTCP.ROM <slot>` puts back the DenYoNet BIOS (`denyonet/original/denyotcp.rom`: Konamiman's).
+
+## Changes to the DenYoNet BIOS
 
 `denyonet/denyotcp.asm` is `denyonet/original/denyotcp.asm` adapted to sjasmplus (binary literals without spaces, macro
 parameter without `@`, no `.label`), with the changes below under build options. `0_Build.sh` checks first that the
@@ -69,7 +78,7 @@ source without the changes (`-DORIGINAL=1`) gives back `denyonet/original/denyot
 then runs from the timer interrupt, and MSX-DOS hangs when it starts during it (at its first message): one had to
 wait before booting MSX-DOS. Now only the EXTBIO hook is set at boot, so that the UNAPI implementation is visible.
 The rest is set up by the first search of the TCP/IP implementation through EXTBIO (a program that uses the network,
-JIO-ROM.COM...), which then waits for the DHCP, 10 seconds at most. Holding ESC at boot still leaves the cartridge
+`JIO-ROM.COM`...), which then waits for the DHCP, 10 seconds at most. Holding ESC at boot still leaves the cartridge
 uninitialized, and `DENYINIT.COM` or `CALL DENYOINIT` then set up everything as before.
 
 **FIX_WAIT.** `TCPIP_WAIT` wrote its `PREV_TIMER` variable (9017h in the W5100 RAM) without switching the W5100 in
@@ -84,15 +93,3 @@ HB-F1XDJ: sending 87 -> 100 KB/s (page 3) and 46.5 -> 54.5 KB/s (page 2), receiv
 (page 3, with a byte sent back after each block, as JIO does: the W5100 does not tell the server that its buffer
 was read, any packet sent carries the new window). The cost of a call barely changes (5390 -> 5100 Z80
 cycles): it is mostly the inter-slot call.
-
-**DENYOROM.COM** (`denyonet/denyorom.asm`, flash loader 1.1 of Konamiman, fixed):
-- The blocks of 16 KB after the first one were all written to the flash segment 0: the port 28h was never set when
-  writing. A file over 16 KB failed with "Failed to write on the flash memory", the other segments left erased. Each
-  block is now written to its segment, and the segment 0 (BIOS) is visible again at the end.
-- `/mac:keep` printed the MAC read at 4010h of the ROM, then checked its first byte at 4010h again, after MSX-DOS had
-  put the TPA back in page 1: "Invalid MAC address in ROM" depending on what the TPA held there. The byte read with
-  the MAC is checked now.
-- New option `/server:<a.b.c.d>[:<port>]` (port 1985 by default): JIO server of the JIO network boot image
-  (`DENYJIO.ROM`, `DENYJIOD.ROM`), written in the 6 bytes after the `JIOSRV` mark of its first
-  block before the flash is erased. Empty (`/server:`): the server of the image is kept. No mark in the file: error,
-  nothing written.

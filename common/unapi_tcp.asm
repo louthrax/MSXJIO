@@ -37,25 +37,10 @@ TX_POLLS	equ	20000			; full output buffer
 OPEN_POLLS	equ	30000			; connection establishment
 WIN_HALF	equ	1024			; window update byte after this many bytes read (half of 2 KB buffers)
 
-; Connection number in B, A = function. NET_DIRECT (netrom.asm): state, send and receive by the direct access of
-; the including file when NetDirect is set (DirState, DirSend, DirRcv: same registers as the implementation).
+; Connection number in B, A = function
 UnapiConn:	push	af
 		ld	a,(NetConn)
 		ld	b,a
-IFDEF NET_DIRECT
-		ld	a,(NetDirect)
-		or	a
-		jr	z,UnapiConn_U
-		pop	af
-		cp	TCPIP_TCP_STATE
-		jp	z,DirState
-		cp	TCPIP_TCP_SEND
-		jp	z,DirSend
-		cp	TCPIP_TCP_RCV
-		jp	z,DirRcv
-		jp	Unapi
-UnapiConn_U:
-ENDIF
 		pop	af
 		jp	Unapi
 

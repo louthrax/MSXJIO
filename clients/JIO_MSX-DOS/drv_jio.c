@@ -24,9 +24,108 @@ typedef struct
 extern unsigned int W_FLAGS;
 extern unsigned int W_COMMAND;
 
-unsigned int		uiXModemCRC16(void *_pvAddress, unsigned int _uiLength, unsigned int _uiCRC);
 bool				bJIOReceive(void *_pvDestination, unsigned int _uiSize);
 void				vJIOTransmit(void *_pvSource, unsigned int _uiSize);
+
+#ifdef DENYONET
+
+/*
+ =======================================================================================================================
+    DenYoNet (TCP link, W5100 of the cartridge, see drv_jio.asm): no CRC (TCP checks the data, the server asks for no
+    CRC on a network link), no delays nor small blocks for the serial modules, no retry (nothing is lost).
+ =======================================================================================================================
+ */
+unsigned char ucReceive(void *_pvAddress, unsigned int _uiLength, unsigned char _ucFlags)
+{
+	while(!bJIOReceive(_pvAddress, _uiLength))
+	{
+		if(_ucFlags & FLAG_TIMEOUT)
+		{
+			return COMMAND_DRIVE_REPORT_DRIVE_NOT_READY;
+		}
+	}
+
+	return COMMAND_DRIVE_REPORT_OK;
+}
+
+/*
+ =======================================================================================================================
+ =======================================================================================================================
+ */
+unsigned char ucDoCommand
+(
+	unsigned long	_ulSector,
+	unsigned int	_uiLength,
+	void			*_pvAddress,
+	unsigned char	*_pucFlagsAndCommand
+)
+{
+	/*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+	unsigned int	uiAcknowledge;
+	tdCommonHeader	oCommonHeader;
+	tdReadWriteData oReadWriteHeader;
+	unsigned char	ucResult;
+	unsigned char	ucFlags;
+	unsigned char	ucCommand;
+	/*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+
+	ucFlags = _pucFlagsAndCommand[(unsigned int) &W_FLAGS];
+	ucCommand = _pucFlagsAndCommand[(unsigned int) &W_COMMAND];
+
+	oCommonHeader.m_acSig[0] = 'J';
+	oCommonHeader.m_acSig[1] = 'I';
+	oCommonHeader.m_acSig[2] = 'O';
+	oCommonHeader.m_ucFlags = ucFlags;
+	oCommonHeader.m_ucCommand = ucCommand;
+
+	oReadWriteHeader.m_uiSector = _ulSector;
+	oReadWriteHeader.m_ucLength = _uiLength >> 8;	/* sectors: in the high byte (B of DoCommand) */
+	oReadWriteHeader.m_pvAddress = _pvAddress;
+
+	vJIOTransmit(&oCommonHeader, sizeof(oCommonHeader));
+
+	if((ucCommand == COMMAND_DRIVE_READ) || (ucCommand == COMMAND_DRIVE_WRITE))
+	{
+		vJIOTransmit(&oReadWriteHeader, sizeof(oReadWriteHeader));
+	}
+
+	if((ucCommand == COMMAND_DRIVE_READ) || (ucCommand == COMMAND_DRIVE_INFO))
+	{
+		return ucReceive(_pvAddress, oReadWriteHeader.m_ucLength * 512, ucFlags);
+	}
+
+	if(ucCommand == COMMAND_DRIVE_WRITE)
+	{
+		vJIOTransmit(_pvAddress, oReadWriteHeader.m_ucLength * 512);
+	}
+
+	ucResult = ucReceive(&uiAcknowledge, sizeof(uiAcknowledge), ucFlags);
+	if(ucResult == COMMAND_DRIVE_REPORT_OK)
+	{
+		if(uiAcknowledge == DRIVE_ANSWER_WRITE_PROTECTED)
+		{
+			ucResult = COMMAND_DRIVE_REPORT_WRITE_PROTECTED;
+		}
+		else if(uiAcknowledge == DRIVE_ANSWER_DISK_CHANGED)
+		{
+			ucResult = RESULT_DRIVE_DISK_CHANGED;
+		}
+		else if(uiAcknowledge == DRIVE_ANSWER_DISK_UNCHANGED)
+		{
+			ucResult = RESULT_DRIVE_DISK_UNCHANGED;
+		}
+		else if(uiAcknowledge != DRIVE_ANSWER_WRITE_OK)
+		{
+			ucResult = COMMAND_DRIVE_REPORT_WRITE_FAULT;
+		}
+	}
+
+	return ucResult;
+}
+
+#else
+
+unsigned int		uiXModemCRC16(void *_pvAddress, unsigned int _uiLength, unsigned int _uiCRC);
 
 /*
  =======================================================================================================================
@@ -251,6 +350,8 @@ unsigned char ucDoCommand
 
 	return ucCommandOrResult;
 }
+
+#endif /* DENYONET */
 
 /*$off*/
 

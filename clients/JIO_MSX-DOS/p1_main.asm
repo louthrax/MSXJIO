@@ -64,12 +64,20 @@
 		EXTERN	W_RFS		; Offset in the driver work area: not 0 if the server serves directories
 		EXTERN	RFS_TURBO	; Kernel (rfs.asm): turbo R flag
 		EXTERN	RFS_NJIO	; Kernel (rfs.asm): number of JIO drives
+	IFDEF DENYONET
+		EXTERN	W_CODE		; Offset in the driver work area: transfer code of the W5100 (denynet.asm)
+		EXTERN	J_TXSEG		; Kernel (rfs.asm): JP to its entries
+		EXTERN	J_RX1
+		INCLUDE	"denynet.inc"	; (0_Temp, made by 0_Build.sh)
+	ENDIF
+	IFNDEF DENYONET
 		EXTERN	W_PORT		; Offset in the driver work area: serial line (0FFh = joystick port 2, else I/O port)
 		EXTERN	J_TXP		; Kernel (rfs.asm): setup of the serial line (transmit, receive)
 		EXTERN	J_RXP
 		EXTERN	J_TXOR
 		EXTERN	J_TXXOR
 		EXTERN	J_RXSEL
+	ENDIF
 		EXTERN	W_HOOK		; Offset in the driver work area: H_BDOS hook for _FORMAT
 		EXTERN	W_FLAGS		; Offset in the driver work area: flags of the server (COMMAND_DRIVE_INFO)
 		EXTERN	RFS_WMASK	; Kernel (rfs.asm): mask of the write blocks in a 16KB page
@@ -4539,7 +4547,9 @@ C_RFS:		CALL	GETWRK			; IX = work area of the JIO driver
 
 ; Subroutine initialize the JIO remote file system of the kernel (rfs.asm), after the kernel initialization
 ; (kernel in page 0, data segment in page 2)
-C_RFSINIT:	LD	A,(EXPTBL)
+C_RFSINIT:
+	IFNDEF DENYONET
+		LD	A,(EXPTBL)
 		LD	HL,IDBYT2
 		CALL	RDSLT
 		CP	3			; turbo R?
@@ -4547,7 +4557,9 @@ C_RFSINIT:	LD	A,(EXPTBL)
 		JR	NZ,J_RFI1
 		DEC	A
 J_RFI1:		LD	(RFS_TURBO),A
+	ENDIF
 		CALL	GETWRK			; IX = work area of the JIO driver
+	IFNDEF DENYONET				; (DenYoNet: no serial line, no CPU mode change on a turbo R)
 		LD	A,(IX+W_PORT)		; serial line found by DRIVES
 		CP	0FFH
 		JR	Z,J_RFI3		; joystick port 2: code of the kernel
@@ -4572,6 +4584,16 @@ J_RFI4:		LD	(HL),0
 		LD	(HL),18H
 		INC	HL
 		LD	(HL),18-6
+	ELSE
+		PUSH	IX			; DenYoNet: transfer routines of the kernel in page 3 (denynet.asm)
+		POP	HL
+		LD	DE,W_CODE+DN_KTX
+		ADD	HL,DE
+		LD	(J_TXSEG+1),HL
+		LD	DE,DN_KRX-DN_KTX
+		ADD	HL,DE
+		LD	(J_RX1+1),HL
+	ENDIF
 J_RFI3:
 		LD	HL,DRVTBL		; JIO drives: drives of the first disk interface, if it is this one and if the
 		LD	A,(MASTER)		; server serves directories (disk image served: the JIO drives are local drives,
@@ -4896,6 +4918,7 @@ RC0AB:		DEFB	0,"MSXDOS  SYS"
 		DEPHASE
 I_BOOTEND:
 
+	IFNDEF DENYONET
 ; Write LD C,<port A> / IN A,(C) at HL (kernel code), HL after it
 C_INPORT:	LD	(HL),0EH
 		INC	HL
@@ -4906,6 +4929,7 @@ C_INPORT:	LD	(HL),0EH
 		LD	(HL),78H
 		INC	HL
 		RET
+	ENDIF
 
 ; Subroutine get valid boot loader
 ; Note: DOSV231 changes not implemented
@@ -5468,6 +5492,38 @@ KernelPanic:	LD	DE,PanicMsg
 PanicMsg:	DB	12,"No kernel on disk",0
 	ENDIF
 
+	IFDEF DENYONET
+; Subroutine copy the kernel to the segment CODE_S in page 0 (interrupts disabled)
+; DenYoNet: the kernel is in the page 1 of the flash segment 1 (port 28H, bits 0-3: 32 KB segment at 0000H-7FFFH,
+; page 1 = its 2nd half; bits 4 and 5 reset: registers of the W5100 in pages 2 and 3, the initial state). It is read
+; through page 1, so the copy is run from the stack (page 3).
+DENY_CTRL	EQU	28H
+
+C_KCOPY:	LD	HL,-(I_KCOPYEND-I_KCOPY)
+		ADD	HL,SP
+		LD	SP,HL			; room for the copy routine on the stack
+		PUSH	HL
+		EX	DE,HL
+		LD	HL,I_KCOPY
+		LD	BC,I_KCOPYEND-I_KCOPY
+		LDIR
+		LD	HL,K1_BEGIN-4000H	; (the kernel follows the 16 KB of page 1 in the ROM: flash segment 1)
+		LD	DE,0
+		LD	BC,K1_END-K1_BEGIN
+		RET				; to the copy routine on the stack, which returns below
+
+I_KCOPY:	LD	A,1
+		OUT	(DENY_CTRL),A		; flash segment 1 in page 1
+		LDIR
+		LD	A,10H
+		OUT	(DENY_CTRL),A		; back to the flash segment 0 (this code), W5100 buffers in page 2
+		LD	HL,I_KCOPYEND-I_KCOPY
+		ADD	HL,SP
+		LD	SP,HL			; routine removed from the stack
+		RET
+I_KCOPYEND:
+	ENDIF
+
 ; C4103/J410F - Install disksystem routines
 J410F:		DI
 		PUSH	AF			; save slot of page 2 for later
@@ -5477,10 +5533,12 @@ J410F:		DI
 		RET     C			; c=error
 	IFNDEF ROM16K
 	IFNDEF RAMROM
+	IFNDEF DENYONET				; (DenYoNet: page 2 is the W5100, kernel in the flash segment 1)
 		PUSH	HL
 		CALL	C4E05			; get slot of page 1 (this ROM)
 		LD	H,080H			; enable page 2
 		CALL	ENASLT
+	ENDIF
 	ENDIF
 	ENDIF
 		LD      A,1
@@ -5499,6 +5557,9 @@ J410F:		DI
 	IFNDEF ROM16K
 		CALL    PUT_P0
 		CALL    P0_RAM                  ; enable DOS memory on page 0
+	IFDEF DENYONET
+		CALL	C_KCOPY			; kernel copied from the flash segment 1
+	ELSE
 	IFNDEF RAMROM
 		LD	HL,K1_BEGIN		; Source
 		LD	DE,0			; Target
@@ -5508,6 +5569,7 @@ J410F:		DI
 		LD	H,080H			; restore page 2 slot (ie. RAM)
 		CALL	ENASLT			; uses the ENASLT routine of the just loaded disk rom
 	ENDIF					; RAMROM: kernel put in the segment CODE_S by JIO-ROM
+	ENDIF
 	ELSE
 		CALL	PUT_P2
 		LD	B,32			; transfer 32 sectors (16K)
@@ -5750,6 +5812,13 @@ J49E2:		BIT     7,(HL)
 		SET     7,A
 J49E8:		PUSH    HL
 		PUSH    AF
+	IFDEF DENYONET
+		LD	B,A			; DenYoNet: not this slot (W5100 in page 2: the test writes would reset it)
+		CALL	C4E05			; slot of this ROM
+		CP	B
+		JR	Z,J4A0D
+		LD	A,B
+	ENDIF
 		LD      H,80H
 		CALL    ENASLT                  ; enable slot on page 2
 	IFDEF RAMROM

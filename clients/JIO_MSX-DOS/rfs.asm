@@ -99,11 +99,17 @@ RFS_DPB:	DEFS	36,0		; unopened FCB for _SFIRST, dummy DPB for _ALLOC
 		PUBLIC	RFS_TURBO		; set at boot by C_RFSINIT (p1_main.asm), with RFS_NJIO
 		PUBLIC	RFS_NJIO
 		PUBLIC	RFS_WMASK		; set at boot by C_RFSINIT: 1FH on a Bluetooth link
+	IFDEF DENYONET
+		PUBLIC	J_TXSEG			; JP to the transfer code of the W5100 in page 3, set by C_RFSINIT
+		PUBLIC	J_RX1
+	ENDIF
+	IFNDEF DENYONET
 		PUBLIC	J_TXP		; setup of the serial line, patched by C_RFSINIT for an I/O port (JIO cartridge)
 		PUBLIC	J_RXP
 		PUBLIC	J_TXOR		; bit of the line (OR 4, XOR 4) and joystick port selected (OR 64), patched by
 		PUBLIC	J_TXXOR		; C_RFSINIT for joystick port 1 (OR 1, XOR 1, AND 0BFH)
 		PUBLIC	J_RXSEL
+	ENDIF
 	ELSE
 RFS_INIT:	LD	A,(EXPTBL)
 		LD	HL,IDBYT2
@@ -149,6 +155,9 @@ J_RI3:		XOR	A
 ; May corrupt: AF,BC,DE,HL
 ; ---------------------------------------------------------
 RFS_CMD:	LD	(RFS_FUNC),A
+	IFDEF DENYONET
+		DI				; (DenYoNet: no timed serial code, the CPU mode of a turbo R is kept)
+	ELSE
 		LD	A,(RFS_TURBO)
 		OR	A
 		JR	Z,J_RC1
@@ -167,6 +176,7 @@ J_RC1:		DI
 		AND	3FH
 		OR	80H
 		OUT	(0A1H),A
+	ENDIF
 		LD	HL,RFS_HDR+3		; flags of the header: sequence number of the request (not 0, except every
 		INC	(HL)			; 256 requests): a request sent again with the same number is not executed
 		LD	L,RFS_HDR & 0FFH	; again by the server (requests not sent again for now)
@@ -182,7 +192,9 @@ RFS_RXEND:	CALL	RFS_RX
 ; Subroutine end remote command
 ; Restore CPU mode and enable interrupts
 ; ---------------------------------------------------------
-RFS_END:	PUSH	HL
+RFS_END:
+	IFNDEF DENYONET
+		PUSH	HL
 		PUSH	DE
 		PUSH	BC
 		LD	A,(RFS_TURBO)
@@ -196,6 +208,7 @@ RFS_END:	PUSH	HL
 J_RE1:		POP	BC
 		POP	DE
 		POP	HL
+	ENDIF
 		EI
 		RET
 
@@ -254,6 +267,10 @@ J_TS1:		LD	A,(HL)
 RFS_TX:		LD	A,B
 		OR	C
 		RET	Z
+	IFDEF DENYONET
+; DenYoNet: TCP connection of the W5100, routine in page 3 (denynet.asm, JP set by C_RFSINIT)
+J_TXSEG:	JP	0
+	ELSE
 J_TXSEG:	EXX
 		PUSH	BC
 		PUSH	DE
@@ -361,6 +378,7 @@ J_TX16:		OUT	(C),E			; -0
 
 J_TX17:		OUT	(C),E			; -1
 		JP	J_TXLOOP
+	ENDIF ; DENYONET
 
 ; ---------------------------------------------------------
 ; Subroutine receive one answer packet, wait until received
@@ -418,6 +436,10 @@ RFS_NRDY:	CALL	GET_P2			; transfer segment of RFS_RW
 
 ; Input:  HL = buffer, DE = size
 ; Output: A = 1 received, 0 time-out
+	IFDEF DENYONET
+; DenYoNet: TCP connection of the W5100, routine in page 3 (denynet.asm, JP set by C_RFSINIT)
+J_RX1:		JP	0
+	ELSE
 J_RX1:		PUSH	DE
 		LD	DE,0
 		DEC	HL
@@ -579,6 +601,7 @@ J_RBPE:		IN	F,(C)			; 14
 		JP	NZ,J_RBPE		; 11
 
 		JR	J_RXOK
+	ENDIF ; DENYONET
 
 ; ---------------------------------------------------------
 ; Subroutine transmit the byte RFS_TXB

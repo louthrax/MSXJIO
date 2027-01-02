@@ -53,7 +53,6 @@ NETROM_IP	equ	17		; IP address of the server,
 NETROM_PORT	equ	21		; its TCP port (big endian)
 NETROM_EXTBIO	equ	23		; EXTBIO hook handler (TCP/IP UNAPI implementation declared again),
 NETROM_OLDHOOK	equ	26		; previous EXTBIO hook (5 bytes)
-NETROM_DIRECT	equ	31		; 1: direct access to the W5100 of the DenYoNet (netdirect.asm)
 H_EXTBIO	equ	0FFCAh
 ENDIF
 
@@ -441,15 +440,9 @@ NetPatches:	defb	0
 
 BootNetOn:	defb	0			; network link
 BootKernelSeg:	defb	0			; segment of the kernel code
-IFDEF NET_DIRECT
-BootNet:	BINARY	"0_Temp/netrom_direct.bin"	; network code with the direct access to the W5100 of the DenYoNet
-BootNetEnd:
-BootNetReloc:	BINARY	"0_Temp/netrom_direct.reloc"
-ELSE
 BootNet:	BINARY	"0_Temp/netrom.bin"	; network code (relocatable, run here during the INIT)
 BootNetEnd:
 BootNetReloc:	BINARY	"0_Temp/netrom.reloc"
-ENDIF
 BootNetRelocEnd:
 ENDIF
 		DEPHASE
