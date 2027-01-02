@@ -17,7 +17,8 @@ set -euo pipefail
 #              /server: option of DENYOROM, see README.md)
 # Needs sjasmplus (DenYoNet BIOS, DENYOROM) and z88dk-z80asm (JIO).
 # 0_Builds: DENYJIO.ROM, DENYJIOD.ROM (network boot images), DENYTCP.ROM (BIOS alone), DENYOROM.COM (flash
-#   loader), DENYINIT.COM. Flashing: boot with ESC held first (README.md).
+#   loader), DENYINIT.COM; openMSX/*_flash.rom: the images as the whole flash (DenYoNet device of myOpenMSX).
+#   Flashing: boot with ESC held first (README.md).
 # 0_Temp: intermediate files, and DENYTEST.ROM: test image for openMSX (ASCII16 mapper in slot 1, test BIOS
 # teststub.asm, UNAPI implementation faked by a Tcl script)
 
@@ -108,3 +109,15 @@ for R in DENYJIO DENYJIOD; do
 done
 echo "Server: $(awk '/SERVER_IP/ {printf "%s.", $3} /SERVER_PORT/ {printf ":%s", $3}' "$OBJ/server.inc" | sed 's/\.:/:/')"
 ls -l ./0_Builds
+
+# openMSX (DenYoNet device of myOpenMSX, linear flash: segment N at N * 32 KB, the blocks of 16 KB in the second
+# half of their segment, as DENYOROM writes them)
+mkdir -p ./0_Builds/openMSX
+for R in DENYJIO DENYJIOD; do
+    python3 -c "
+import sys
+d=open(sys.argv[1],'rb').read()
+f=bytearray(b'\xff'*0x80000)
+for i in range(0,len(d),0x4000): f[i*2+0x4000:i*2+0x8000]=d[i:i+0x4000].ljust(0x4000,b'\xff')
+open(sys.argv[2],'wb').write(f)" ./0_Builds/$R.ROM ./0_Builds/openMSX/${R}_flash.rom
+done
