@@ -32,6 +32,7 @@ W_PORT		equ	$8	; Serial line (found by JioDetect): 0FFh = joystick port 2, 0FEh 
 W_LINE		equ	$9	; Index in JioPorts of the next serial line tried
 W_HOOK		equ	$A	; Hybrid: H_BDOS hook for _FORMAT (24 bytes, see C_RFSINIT in p1_main.asm)
 IFDEF DENYONET
+INCLUDE	"deny.inc"
 INCLUDE	"denynet.inc"		; (0_Temp, made by 0_Build.sh)
 W_CODE		equ	$A+24	; DenYoNet: transfer code of the W5100 (denynet.asm, copied and relocated by DRIVES)
 MYSIZE		equ	W_CODE+DN_SIZE
@@ -145,6 +146,10 @@ IFDEF DENYONET
         ei
         or	a
         jp	nz,DRIVES_Exit		; [ESC]
+        call	PrintMsg		; IP address given by DHCP (image of SIPR in the transfer code)
+        db	13,10,"IP ",0
+        ld	de,W_CODE+DN_NET+W_SIPR-W_GAR
+        call	PrintIP
 ELSE
         call	JioDetect		; first serial line (W_PORT)
 ENDIF
@@ -177,24 +182,8 @@ DRIVES_Found:				; serial line of the server (kept)
 IFDEF DENYONET
         call	PrintMsg		; server found: its IP address and TCP port
         db	13,10,"Server ",0
-        push	ix
-        pop	hl
         ld	de,W_CODE+DN_SRV
-        add	hl,de
-        ld	b,4
-DRIVES_Ip:
-        push	hl
-        ld	l,(hl)
-        ld	h,0
-        call	PrintDec
-        pop	hl
-        inc	hl
-        dec	b
-        jr	z,DRIVES_Port
-        ld	a,'.'
-        rst	$18
-        jr	DRIVES_Ip
-DRIVES_Port:
+        call	PrintIP
         ld	a,':'
         rst	$18
         ld	a,(hl)
@@ -597,6 +586,23 @@ ENDIF
 ; *** Print subroutines ***
 ; ------------------------------------------------------------------------------
 IFDEF DENYONET
+; IP address at IX+DE printed (a.b.c.d). Output: HL = byte after it
+PrintIP:	push	ix
+		pop	hl
+		add	hl,de
+		ld	b,4
+PrintIP_L:	push	hl
+		ld	l,(hl)
+		ld	h,0
+		call	PrintDec
+		pop	hl
+		inc	hl
+		dec	b
+		ret	z
+		ld	a,'.'
+		rst	$18
+		jr	PrintIP_L
+
 ; HL in decimal (no leading zero). BC kept.
 PrintDec:	push	bc
 		ld	c,0			; C: a digit printed
@@ -949,8 +955,7 @@ DnCall:		push	ix
 ; done, 1 [ESC]. Called through a routine on the stack (page 3): page 1 changes to segment 2 and back. The routine is
 ; followed there by the configuration given to denyinit.asm: MAC address and JIO server of the fixed area of the flash
 ; (DN_CONF, block 0, written by DENYFLSH when flashing and by 0_Build.sh), then the slot.
-DN_CONF		equ	7FECh			; "JIOC", MAC (6), server IP (4), TCP port (2, big endian), 4 free
-DnInit:		ld	hl,-(DnInitEnd-DnInitStk+13)
+DnInit:		ld	hl,-(DnInitEnd-DnInitStk+DN_CONF_SIZE+1)
 		add	hl,sp
 		ld	sp,hl
 		push	hl
@@ -958,22 +963,22 @@ DnInit:		ld	hl,-(DnInitEnd-DnInitStk+13)
 		ld	hl,DnInitStk
 		ld	bc,DnInitEnd-DnInitStk
 		ldir
-		ld	hl,DN_CONF+4
-		ld	c,12
+		ld	hl,DN_CONF+4		; (after "JIOC")
+		ld	c,DN_CONF_SIZE
 		ldir
 		ld	(de),a
 		ret				; to the routine on the stack, which returns to the caller
 
 DnInitStk:	ld	hl,DnInitEnd-DnInitStk
 		add	hl,sp			; HL = configuration (after this routine)
-		ld	a,2
-		out	(28h),a			; flash segment 2 in page 1
+		ld	a,DN_SEG_INIT
+		out	(DN_PORT),a		; denyinit.asm in page 1
 		call	4000h
 		ld	b,a
-		ld	a,10h
-		out	(28h),a			; back to segment 0 (this code), W5100 buffers in page 2 (registers hidden)
+		ld	a,DN_SEG_ROM|DN_BUFFERS
+		out	(DN_PORT),a		; back to this code, W5100 buffers in page 2 (registers hidden)
 		ld	a,b
-		ld	hl,DnInitEnd-DnInitStk+13
+		ld	hl,DnInitEnd-DnInitStk+DN_CONF_SIZE+1
 		add	hl,sp
 		ld	sp,hl			; routine and configuration removed from the stack
 		ret

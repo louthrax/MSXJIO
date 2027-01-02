@@ -6,52 +6,25 @@
 ;
 ; Relocatable (0_Temp/denynet.bin and .reloc), copied by DRIVES (drv_jio.asm) to the work area of the driver in
 ; page 3 and relocated there. Entries: vJIOTransmit and bJIOReceive of the driver (through GETWRK), J_TXSEG and J_RX1
-; of the kernel (rfs.asm, JP set by C_RFSINIT of p1_main.asm). Interrupts disabled (left so), own stack.
+; of the kernel (rfs.asm, JP set by C_RFSINIT of p1_main.asm). Interrupts disabled (left so). Own stack: the stack of
+; the caller may be in page 2, hidden by the W5100.
 ;
-; The DenYoNet (DnSlot, any slot) is put in page 2 by ENASLT: W5100 there, port 28H bit 4 = 0
-; registers (socket 0 at 8400H), 1 buffers (socket 0: TX 2 KB at 8000H, RX 2 KB at A000H, RMSR = TMSR = 55H). Port 28H
-; bits 0-3 stay 0: flash segment 0 in page 1 (the ROM).
+; The DenYoNet (DnSlot, any slot) is put in page 2 by ENASLT: W5100 there, registers or buffers (DN_BUFFERS of port
+; DN_PORT, see deny.inc). Flash segment 0 stays in page 1 (the ROM).
 ; The data may be anywhere (pages 0 to 3): pages 0, 1 and 3 as they are, page 2 through a window in page 1 (slot of
 ; page 2 and its segment, GET_P2, put in page 1 by ENASLT and port FDH while the part is copied).
 ; The parts of a request are written to the TX buffer as they come and sent at once by the receive of the answer
 ; (one packet a request, Flush).
 ; ------------------------------------------------------------------------------
 
-DN_PORT		equ	28h
-DN_BUFFERS	equ	10h			; port 28H: W5100 buffers in page 2 (0: registers)
+		INCLUDE	"deny.inc"
+
 ENASLT		equ	0024h			; (page 0: BIOS, kernel code segment or TPA of MSX-DOS: all have it)
 EXPTBL		equ	0FCC1h			; (SLTTBL: EXPTBL + 4)
 GET_P1		equ	0F221h			; mapper support routines of MSX-DOS 2 (page 3)
 GET_P2		equ	0F227h
 
-W_GAR		equ	8001h			; W5100 common registers (page 2, registers)
-W_RMSR		equ	801Ah
-W_TMSR		equ	801Bh
-S_MR		equ	8400h			; socket 0 registers (page 2, registers), 16 bits: big endian
-S_CR		equ	8401h
-S_SR		equ	8403h
-S_PORT		equ	8404h
-S_DIPR		equ	840Ch			; (S_DPORT follows: 8410H)
-S_FSR		equ	8420h
-S_TXWR		equ	8424h
-S_RSR		equ	8426h
-S_RXRD		equ	8428h
-CMD_OPEN	equ	01h
-CMD_CONNECT	equ	04h
-CMD_CLOSE	equ	10h
-CMD_SEND	equ	20h
-CMD_RECV	equ	40h
-SOCK_INIT	equ	13h
-SOCK_SYNSENT	equ	15h
-SOCK_ESTABLISHED equ	17h
-SOCK_CLOSE_WAIT	equ	1Ch
-
-TX_BASEH	equ	80h			; socket 0 buffers (page 2, buffers): high byte of the start, mask
-RX_BASEH	equ	0A0h
-BUF_MASKH	equ	07h			; 2 KB
-RX_ENDH		equ	0A8h
-TX_ENDH		equ	88h
-WIN_HALF	equ	1024			; window update byte after this many bytes read (half of the RX buffer)
+WIN_HALF	equ	(BUF_MASKH+1)*256/2	; window update byte after this many bytes read (half of the RX buffer)
 RX_POLLS	equ	60000			; empty polls before a time-out (about 2.5 s at 3.58 MHz: a TCP retransmission)
 TX_POLLS	equ	60000			; full TX buffer
 CONN_POLLS	equ	60000			; connection establishment
@@ -67,8 +40,8 @@ DnKerRx:	jp	KerRx			; +9: J_RX1: HL = buffer, DE = size; A = 1 received, 0 time-
 DnSlot:		defb	0			; +12: slot id of the DenYoNet, set by DRIVES
 DnSrv:		defs	6,0			; +13: JIO server: IP address, TCP port (big endian), set by denyinit.asm
 DnLPort:	defw	0			; +19: last local TCP port, random start set by denyinit.asm
-DnNet:		defs	18,0			; +21: W5100 registers 0001H-0012H (gateway, mask, MAC, IP), set by
-						; denyinit.asm: set again if the W5100 was reset (RMSR not 55H)
+DnNet:		defs	W_NET_SIZE,0		; +21: W5100 registers W_GAR... (gateway, mask, MAC, IP), set by
+						; denyinit.asm: set again if the W5100 was reset (RMSR not W_MEM)
 
 ; Driver (IAR code): DE and IX kept
 DrvTx:		di
@@ -141,12 +114,7 @@ DbgRec:		push	bc
 		push	bc
 		push	af
 		call	Enter
-		ld	de,(TxWr)
-		ld	(Ptr),de
-		ld	a,d
-		and	BUF_MASKH
-		or	TX_BASEH
-		ld	d,a
+		call	TxPlace
 		ld	a,'D'
 		call	DbgPut
 		pop	af
@@ -247,12 +215,7 @@ Tx_Room:	ld	hl,S_FSR
 		ld	hl,(Left)
 		call	MinBCHL			; BC = bytes written now
 		push	bc
-		ld	de,(TxWr)		; write pointer kept here: TX_WR read back from the real W5100 is not the one
-		ld	(Ptr),de		; written (openMSX: it is)
-		ld	a,d
-		and	BUF_MASKH
-		or	TX_BASEH
-		ld	d,a			; DE = place in the TX buffer
+		call	TxPlace
 		ld	a,DN_BUFFERS
 		out	(DN_PORT),a
 		ld	hl,(Data)
@@ -298,18 +261,18 @@ Connected:	ld	a,(S_SR)
 
 ; TCP connection to the server (DnSrv), from the next local port (W5100 set again first if it was reset). Z: connected.
 Connect:	ld	a,(W_RMSR)
-		cp	55h
+		cp	W_MEM
 		jr	z,Connect_Net
 		ld	hl,DnNet		; W5100 reset (slots probed by a program...): set again
 		ld	de,W_GAR
-		ld	bc,18
+		ld	bc,W_NET_SIZE
 		ldir
-		ld	a,55h
+		ld	a,W_MEM
 		ld	(W_RMSR),a
 		ld	(W_TMSR),a
 Connect_Net:	ld	a,CMD_CLOSE
 		call	Cmd
-		ld	a,1			; TCP
+		ld	a,MR_TCP
 		ld	(S_MR),a
 		ld	hl,(DnLPort)
 		inc	hl
@@ -333,7 +296,7 @@ Connect_Net:	ld	a,CMD_CLOSE
 Connect_Wait:	ld	a,(S_SR)
 		cp	SOCK_ESTABLISHED
 		jr	z,Connect_Ok
-		or	a			; SOCK_CLOSED
+		cp	SOCK_CLOSED		; refused, or time-out of the W5100
 		jr	z,Connect_Fail
 		dec	hl
 		ld	a,h
@@ -350,6 +313,16 @@ Connect_Ok:	ld	hl,S_TXWR		; TX write pointer of the new connection
 		ld	(Pend),hl
 		ld	(Win),hl
 		xor	a
+		ret
+
+; DE = place in the TX buffer of the TX write pointer (TxWr, kept in Ptr). The pointer is kept in TxWr: TX_WR read
+; back from the real W5100 is not the one written (openMSX: it is).
+TxPlace:	ld	de,(TxWr)
+		ld	(Ptr),de
+		ld	a,d
+		and	BUF_MASKH
+		or	TX_BASEH
+		ld	d,a
 		ret
 
 ; TX write pointer set to HL (and kept in TxWr)
@@ -383,8 +356,7 @@ Drop:		ld	hl,S_RSR
 		add	hl,de
 		call	SetRxRd
 		jr	Drop
-Drop_End:	ld	h,a
-		ld	l,a
+Drop_End:	ld	hl,0
 		ld	(Win),hl
 		ret
 
@@ -430,7 +402,7 @@ Rx_Poll:	ld	hl,S_RSR
 		ld	a,d
 		or	e
 		jr	nz,Rx_Data
-		ld	hl,(Time)			; (no connection: time-out as well)
+		ld	hl,(Time)		; (no connection: time-out as well)
 		dec	hl
 		ld	(Time),hl
 		ld	a,h
@@ -522,18 +494,13 @@ Window:		ld	hl,(Win)
 		ld	a,d
 		or	e
 		ret	z			; full TX buffer: not sent, not a problem
-		ld	de,(TxWr)
-		push	de
-		ld	a,d
-		and	BUF_MASKH
-		or	TX_BASEH
-		ld	d,a
+		call	TxPlace
 		ld	a,DN_BUFFERS
 		out	(DN_PORT),a
 		xor	a
 		ld	(de),a
 		out	(DN_PORT),a
-		pop	hl
+		ld	hl,(Ptr)
 		inc	hl
 		call	SetTxWr
 		ld	a,CMD_SEND

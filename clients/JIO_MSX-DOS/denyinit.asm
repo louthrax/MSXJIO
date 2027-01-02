@@ -4,51 +4,27 @@
 ; segment 2 (block 2 of the ROM), called once by DRIVES (drv_jio.asm, DnInit: port 28H = 2 while it runs).
 ; Input:  IX = work area of the driver, HL = configuration: MAC address, JIO server (IP address, TCP port), slot of the
 ;         DenYoNet. The transfer code (denynet.asm, below) is copied to W_CODE of the work area and relocated first.
-; Output: A = 0: IP address set (DHCP), first local port in the transfer code (DnLPort); 1: [ESC]
-; W5100 reset, MAC address (already in the image of the network registers DnNet, SHAR, by DnInit of drv_jio.asm from
-; the fixed area of block 0), memory: socket 0 has the 8 KB of TX and of RX. DHCP on socket 0 (UDP), retried until an
-; answer or [ESC], then the IP address printed. JIO server: already in DnSrv (DnInit).
+; Output: A = 0: network registers set (DHCP) and kept in DnNet of the transfer code (the IP address is printed by
+;         DRIVES from there), first local port in DnLPort; 1: [ESC]
+; The MAC address (image of SHAR in DnNet), the JIO server (DnSrv) and the slot (DnSlot) are put in the transfer code
+; from the configuration. W5100 reset, MAC address, memory (W_MEM). DHCP on socket 0 (UDP), retried until an answer or
+; [ESC].
 ; The DenYoNet is put in page 2 (ENASLT, BIOS in page 0), the slot of page 2 restored at the end. Interrupts disabled.
 ; Variables in a frame on the stack (IY).
 ; ------------------------------------------------------------------------------
 
+		INCLUDE	"deny.inc"
 		INCLUDE	"denynet.inc"		; (0_Temp, made by 0_Build.sh)
 
 		ORG	4000h
 
 W_CODE		equ	$A+24			; (drv_jio.asm)
-SEG		equ	2			; flash segment of this code (port 28H bits 0-3)
-P_REG		equ	SEG			; port 28H: W5100 registers in page 2
-P_BUF		equ	SEG | 10h		; buffers
+P_REG		equ	DN_SEG_INIT		; port DN_PORT: this code in page 1, W5100 registers in page 2
+P_BUF		equ	DN_SEG_INIT|DN_BUFFERS	; buffers
 
 ENASLT		equ	0024h
-CHPUT		equ	00A2h
 SNSMAT		equ	0141h
 EXPTBL		equ	0FCC1h
-
-W_MR		equ	8000h			; W5100 registers (page 2, registers)
-W_GAR		equ	8001h
-W_SUBR		equ	8005h
-W_SHAR		equ	8009h
-W_SIPR		equ	800Fh
-W_RMSR		equ	801Ah
-W_TMSR		equ	801Bh
-S_MR		equ	8400h			; socket 0
-S_CR		equ	8401h
-S_IR		equ	8402h
-S_SR		equ	8403h
-S_PORT		equ	8404h
-S_DIPR		equ	840Ch
-S_DPORT		equ	8410h
-S_TXWR		equ	8424h
-S_RSR		equ	8426h
-S_RXRD		equ	8428h
-CMD_OPEN	equ	01h
-CMD_CLOSE	equ	10h
-CMD_SEND	equ	20h
-CMD_RECV	equ	40h
-SOCK_UDP	equ	22h
-IR_SEND_OK	equ	10h
 
 DHCP_SIZE	equ	300			; DHCP message sent (BOOTP minimum)
 DHCP_POLLS	equ	60000			; about 1 s
@@ -59,7 +35,7 @@ F_GOT		equ	1			; received
 F_IP		equ	2			; yiaddr (4)
 F_SRV		equ	6			; server identifier (4)
 F_MASK		equ	10			; subnet mask (4)
-F_GW		equ	14			; router (4)
+F_GW		equ	14			; router (4), after F_MASK (Defaults)
 F_ORG2		equ	18			; slot of page 2
 F_BAD		equ	19			; not our answer
 F_LEN		equ	20			; (2) size of the datagram
@@ -68,11 +44,8 @@ FRAME		equ	22
 ; ------------------------------------------------------------------------------
 Init:		di
 		push	hl			; transfer code copied to the work area and relocated there
-		push	ix
-		pop	hl
 		ld	de,W_CODE
-		add	hl,de
-		ex	de,hl			; DE = code in the work area
+		call	ToWork			; DE = code in the work area
 		push	de
 		ld	hl,DnCode
 		ld	bc,DN_SIZE
@@ -102,22 +75,12 @@ Init_Reloc:	push	hl
 		cp	DnRelocEnd / 256
 		jr	nz,Init_Reloc
 		pop	hl			; configuration: MAC (image of SHAR), server (DnSrv), slot (DnSlot)
-		push	hl
-		push	ix
-		pop	hl
-		ld	de,W_CODE+DN_NET+8
-		add	hl,de
-		ex	de,hl
-		pop	hl
+		ld	de,W_CODE+DN_NET+W_SHAR-W_GAR
+		call	ToWork
 		ld	bc,6
 		ldir
-		push	hl
-		push	ix
-		pop	hl
 		ld	de,W_CODE+DN_SRV
-		add	hl,de
-		ex	de,hl
-		pop	hl
+		call	ToWork
 		ld	c,6
 		ldir
 		ld	a,(hl)
@@ -133,18 +96,17 @@ Init_Reloc:	push	hl
 		ld	a,(ix+W_CODE+DN_SLOT)
 		call	Page2
 		ld	a,P_REG
-		out	(28h),a
+		out	(DN_PORT),a
 		; W5100 reset, MAC address, memory of socket 0
 		ld	hl,W_MR
-		ld	(hl),80h
+		ld	(hl),80h		; RST, back to 0 when done
 Init_Reset:	bit	7,(hl)
 		jr	nz,Init_Reset
 		call	Mac
 		ld	de,W_SHAR
 		ld	bc,6
 		ldir
-		ld	a,55h			; 2 KB per socket (TX, RX), as the original BIOS: 03H (8 KB for socket 0, 11 KB
-						; in all) made the real W5100 drop most full size frames
+		ld	a,W_MEM
 		ld	(W_RMSR),a
 		ld	(W_TMSR),a
 		; first local port (random) for the transfer code
@@ -168,29 +130,11 @@ Init_Try:	ld	a,7
 		ld	hl,W_GAR
 		ld	a,F_GW
 		call	SetIP
-		push	ix			; network registers kept for the transfer code (W5100 reset)
-		pop	hl
-		ld	de,W_CODE+DN_NET
-		add	hl,de
-		ex	de,hl
+		ld	de,W_CODE+DN_NET	; network registers kept for the transfer code (W5100 reset)
+		call	ToWork
 		ld	hl,W_GAR
-		ld	bc,18
+		ld	bc,W_NET_SIZE
 		ldir
-		ld	hl,MsgIP
-		call	Print
-		ld	b,4
-		push	iy
-		pop	hl
-		ld	de,F_IP
-		add	hl,de
-Init_Print:	ld	a,(hl)
-		inc	hl
-		call	PrintDec
-		ld	a,'.'
-		dec	b
-		call	nz,CHPUT
-		inc	b
-		djnz	Init_Print
 		xor	a
 Init_End:	push	af
 		ld	a,CMD_CLOSE
@@ -205,16 +149,29 @@ Init_End:	push	af
 		ret
 
 ; 4 bytes of the frame at offset A to the W5100 registers at HL
-SetIP:		push	iy
-		pop	de
-		add	a,e
-		ld	e,a
-		adc	a,d
-		sub	e
-		ld	d,a
-		ex	de,hl
+SetIP:		ex	de,hl
+		call	Frame
 		ld	bc,4
 		ldir
+		ret
+
+; HL = frame (IY) + A. BC, DE kept.
+Frame:		push	iy
+		pop	hl
+		add	a,l
+		ld	l,a
+		adc	a,h
+		sub	l
+		ld	h,a
+		ret
+
+; DE = work area of the driver (IX) + DE. BC, HL kept.
+ToWork:		push	hl
+		push	ix
+		pop	hl
+		add	hl,de
+		ex	de,hl
+		pop	hl
 		ret
 
 ; Page 2 to the slot A (ENASLT), IX and IY kept
@@ -253,7 +210,7 @@ GetSlot2:	in	a,(0A8h)
 		or	e
 		ret
 
-; Command A to socket 0, waited for
+; Command A to socket 0, waited for (Sn_CR back to 0)
 Cmd:		ld	(S_CR),a
 Cmd_Wait:	ld	a,(S_CR)
 		or	a
@@ -265,7 +222,7 @@ Cmd_Wait:	ld	a,(S_CR)
 ; ------------------------------------------------------------------------------
 Dhcp:		ld	a,CMD_CLOSE
 		call	Cmd
-		ld	a,2			; UDP, port 68
+		ld	a,MR_UDP		; port 68
 		ld	(S_MR),a
 		xor	a
 		ld	(S_PORT),a
@@ -285,16 +242,12 @@ Dhcp_Bcast:	ld	(hl),0FFh
 		ld	(S_DPORT),a
 		ld	a,67
 		ld	(S_DPORT+1),a
-		ld	hl,255*256+255		; defaults if the answer has no mask nor router: 255.255.255.0, no gateway
-		ld	(iy+F_MASK),l
-		ld	(iy+F_MASK+1),h
-		ld	(iy+F_MASK+2),l
-		ld	de,0
-		ld	(iy+F_MASK+3),e
-		ld	(iy+F_GW),e
-		ld	(iy+F_GW+1),e
-		ld	(iy+F_GW+2),e
-		ld	(iy+F_GW+3),e
+		ld	a,F_MASK		; defaults if the answer has no mask nor router
+		call	Frame
+		ex	de,hl
+		ld	hl,Defaults
+		ld	bc,8
+		ldir
 		ld	a,1			; DISCOVER
 		call	Send
 		ld	a,2			; OFFER
@@ -311,11 +264,11 @@ Send:		ld	(iy+F_EXP),a
 		call	Rd16
 		push	de
 		ld	a,d
-		and	07h
-		or	80h
+		and	BUF_MASKH
+		or	TX_BASEH
 		ld	d,a			; DE = place in the TX buffer
 		ld	a,P_BUF
-		out	(28h),a
+		out	(DN_PORT),a
 		ld	hl,Head			; op, htype, hlen, hops, xid, secs, flags (broadcast)
 		ld	b,12
 		call	PutN
@@ -348,7 +301,7 @@ Send_End:	ld	a,0FFh
 		ld	b,c
 		call	PutZ
 		ld	a,P_REG
-		out	(28h),a
+		out	(DN_PORT),a
 		pop	hl			; TX write pointer advanced, SEND
 		ld	de,DHCP_SIZE
 		add	hl,de
@@ -360,13 +313,13 @@ Send_End:	ld	a,0FFh
 		call	Cmd
 		ld	hl,S_IR
 		ld	bc,0
-Send_Wait:	bit	4,(hl)			; SEND_OK (time-out: given up, the answer is waited for anyway)
+Send_Wait:	bit	IR_SEND_OK_BIT,(hl)	; SEND_OK (time-out: given up, the answer is waited for anyway)
 		jr	nz,Send_Ok
 		dec	bc
 		ld	a,b
 		or	c
 		jr	nz,Send_Wait
-Send_Ok:	ld	(hl),IR_SEND_OK
+Send_Ok:	ld	(hl),1<<IR_SEND_OK_BIT
 		ret
 
 ; Option of 4 bytes: length, then the 4 bytes of the frame at offset A
@@ -374,13 +327,7 @@ PutOpt:		push	af
 		ld	a,4
 		call	PutB
 		pop	af
-		push	iy
-		pop	hl
-		add	a,l
-		ld	l,a
-		adc	a,h
-		sub	l
-		ld	h,a
+		call	Frame
 		ld	b,4
 		; (PutN)
 
@@ -404,9 +351,9 @@ PutB:		ld	(de),a
 		inc	de
 		push	af
 		ld	a,d
-		cp	88h
+		cp	TX_ENDH
 		jr	nz,PutB_End
-		ld	d,80h
+		ld	d,TX_BASEH
 PutB_End:	pop	af
 		ret
 
@@ -448,12 +395,12 @@ Wait_Data:	ld	hl,S_RXRD
 		call	Rd16
 		push	de			; read pointer
 		ld	a,d
-		and	07h
-		or	0A0h
+		and	BUF_MASKH
+		or	RX_BASEH
 		ld	h,a
 		ld	l,e			; HL = datagram in the RX buffer
 		ld	a,P_BUF
-		out	(28h),a
+		out	(DN_PORT),a
 		ld	b,6			; header: IP address, port, size of the data
 Wait_Head:	call	GetB
 		djnz	Wait_Head
@@ -486,9 +433,7 @@ Wait_Xid:	push	af
 		call	Skip
 		ld	a,F_IP			; yiaddr
 		call	Get4
-		ld	d,216			; up to the magic cookie
-		call	Skip
-		ld	d,4
+		ld	d,8+16+64+128+4		; siaddr, giaddr, chaddr, sname, file, magic cookie
 		call	Skip
 Wait_Opt:	call	GetC			; options
 		cp	0FFh
@@ -528,7 +473,7 @@ Wait_Skip:	call	Skip
 		jr	Wait_Opt
 
 Wait_End:	ld	a,P_REG			; datagram read: read pointer after it, RECV
-		out	(28h),a
+		out	(DN_PORT),a
 		pop	hl
 		ld	e,(iy+F_LEN)
 		ld	d,(iy+F_LEN+1)
@@ -554,13 +499,9 @@ Bad:		ld	(iy+F_BAD),1
 		ret
 
 ; 4 bytes to the frame at offset A
-Get4:		push	iy
-		pop	de
-		add	a,e
-		ld	e,a
-		adc	a,d
-		sub	e
-		ld	d,a
+Get4:		ex	de,hl
+		call	Frame
+		ex	de,hl
 		ld	a,4
 Get4_Loop:	push	af
 		call	GetC
@@ -591,60 +532,24 @@ GetB:		ld	a,(hl)
 		inc	hl
 		push	af
 		ld	a,h
-		cp	0A8h
+		cp	RX_ENDH
 		jr	nz,GetB_End
-		ld	h,0A0h
+		ld	h,RX_BASEH
 GetB_End:	pop	af
 		ret
-
-; ------------------------------------------------------------------------------
-; Printing (BIOS)
-; ------------------------------------------------------------------------------
-Print:		ld	a,(hl)
-		or	a
-		ret	z
-		call	CHPUT
-		inc	hl
-		jr	Print
-
-; A in decimal
-PrintDec:	ld	c,0			; C = digit printed already
-		ld	e,100
-		call	PrintDigit
-		ld	e,10
-		call	PrintDigit
-		ld	c,1
-		ld	e,1
-PrintDigit:	ld	d,'0'-1
-PrintDigit_L:	inc	d
-		sub	e
-		jr	nc,PrintDigit_L
-		add	a,e
-		push	af
-		ld	a,d
-		cp	'0'
-		jr	nz,PrintDigit_P
-		inc	c
-		dec	c
-		jr	z,PrintDigit_E
-PrintDigit_P:	call	CHPUT
-		ld	c,1
-PrintDigit_E:	pop	af
-		ret
-
-MsgIP:		defb	13,10,"IP ",0
 
 Head:		defb	1,1,6,0,"JIO!",0,0,80h,0
 ; magic cookie; parameter request list (option 55): subnet mask, router (a server sends them only if asked for, as
 ; the Freebox); option 53 (message type, then its value)
 Cookie:		defb	99,130,83,99,55,2,1,3,53,1
+; subnet mask 255.255.255.0 and no router (F_MASK, F_GW) if the answer has none
+Defaults:	defb	255,255,255,0,0,0,0,0
 
 ; HL = MAC address (in the image of the network registers of the transfer code, SHAR), DE kept
 Mac:		push	de
-		push	ix
-		pop	hl
-		ld	de,W_CODE+DN_NET+8
-		add	hl,de
+		ld	de,W_CODE+DN_NET+W_SHAR-W_GAR
+		call	ToWork
+		ex	de,hl
 		pop	de
 		ret
 

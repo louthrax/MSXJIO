@@ -13,7 +13,7 @@ set -euo pipefail
 #              of the MSX projects, see MSXBIN below)
 #   dos2ram    MSX-DOS 2 ROM run in RAM (RAMROM, see p3_paging.asm), for JIO-ROM.COM (clients/JIO_ROM) and
 #              JIO-ROM.CAS (clients/JIO_CAS): 0_Temp/jio_dos2_ram.rom (not a ROM to flash), map file in 0_Temp/dos2_ram
-#   dos2deny   MSX-DOS 2 ROM of the DenYoNet (DENYONET, work in progress, clients/JIO_DENYONET): the TCP connection of
+#   dos2deny   MSX-DOS 2 ROM of the DenYoNet (DENYONET, clients/JIO_DENYONET): the TCP connection of
 #              its W5100 instead of a serial line, no CRC. 48 KB: flash segments 0 to 2 (page 1 of each)
 # ROMs in 0_Builds, intermediate and generated files (IAR compiler) in 0_Temp.
 

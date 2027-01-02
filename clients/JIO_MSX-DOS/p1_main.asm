@@ -68,6 +68,7 @@
 		EXTERN	W_CODE		; Offset in the driver work area: transfer code of the W5100 (denynet.asm)
 		EXTERN	J_TXSEG		; Kernel (rfs.asm): JP to its entries
 		EXTERN	J_RX1
+		INCLUDE	"deny.inc"
 		INCLUDE	"denynet.inc"	; (0_Temp, made by 0_Build.sh)
 	ENDIF
 	IFNDEF DENYONET
@@ -5497,7 +5498,6 @@ PanicMsg:	DB	12,"No kernel on disk",0
 ; DenYoNet: the kernel is in the page 1 of the flash segment 1 (port 28H, bits 0-3: 32 KB segment at 0000H-7FFFH,
 ; page 1 = its 2nd half; bits 4 and 5 reset: registers of the W5100 in pages 2 and 3, the initial state). It is read
 ; through page 1, so the copy is run from the stack (page 3).
-DENY_CTRL	EQU	28H
 
 C_KCOPY:	LD	HL,-(I_KCOPYEND-I_KCOPY)
 		ADD	HL,SP
@@ -5512,11 +5512,11 @@ C_KCOPY:	LD	HL,-(I_KCOPYEND-I_KCOPY)
 		LD	BC,K1_END-K1_BEGIN
 		RET				; to the copy routine on the stack, which returns below
 
-I_KCOPY:	LD	A,1
-		OUT	(DENY_CTRL),A		; flash segment 1 in page 1
+I_KCOPY:	LD	A,DN_SEG_KERNEL
+		OUT	(DN_PORT),A		; flash segment 1 in page 1
 		LDIR
-		LD	A,10H
-		OUT	(DENY_CTRL),A		; back to the flash segment 0 (this code), W5100 buffers in page 2
+		LD	A,DN_SEG_ROM|DN_BUFFERS
+		OUT	(DN_PORT),A		; back to the flash segment 0 (this code), W5100 buffers in page 2
 		LD	HL,I_KCOPYEND-I_KCOPY
 		ADD	HL,SP
 		LD	SP,HL			; routine removed from the stack
